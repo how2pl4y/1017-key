@@ -1,0 +1,43 @@
+{
+  "name": "@hyp0selenia/1017key",
+  "version": "1.0.0",
+  "description": "1017Key 统一认证中心、Workers SDK 与完整验收",
+  "private": true,
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hyp0selenia/1017key.git"
+  },
+  "engines": {
+    "node": ">=24.18.0"
+  },
+  "scripts": {
+    "test": "npm --prefix auth test && npm run test:sdk",
+    "test:sdk": "node --test tests/*.test.js",
+    "dev": "node tests/e2e/local.js",
+    "e2e": "node tests/e2e/run.js && node tests/e2e/password.js",
+    "check": "npm test && npm run build && npm run e2e",
+    "build:auth": "npm --prefix auth run build",
+    "build": "npm run build:auth && esbuild examples/pan/index.js examples/chat/index.js --bundle --format=esm --outdir=dist && node --check ui/src/1017k-ui.js",
+    "prebuild": "node examples/assets.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./sdk/1017k.d.ts",
+      "import": "./sdk/1017k.js"
+    },
+    "./ui": "./ui/src/1017k-ui.js"
+  },
+  "files": [
+    "sdk",
+    "ui/src"
+  ],
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261216.0",
+    "playwright": "1.66.1",
+    "prettier": "3.10.3",
+    "selfsigned": "5.5.0",
+    "wrangler": "4.176.0"
+  }
+}

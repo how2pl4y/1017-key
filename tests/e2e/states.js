@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+export async function states(browser, pan) {
+  const context = await browser.newContext(),
+    p = await context.newPage();
+  p.setDefaultTimeout(4000);
+  let calls = 0,
+    status = 200;
+  const name = "<img onerror=alert(1)>" + "长".repeat(80);
+  await p.route("**/auth/me", async (r) => {
+    calls++;
+    await new Promise((ok) => setTimeout(ok, 180));
+    await r.fulfill({
+      status,
+      json:
+        status === 200
+          ? {
+              ok: true,
+              data: {
+                user: {
+                  id: "x",
+                  appId: "notes-client",
+                  displayName: name,
+                  username: name,
+                  avatar: pan + "/fail",
+                  role: "owner",
+                  permissions: [],
+                  sessionExpiresAt: 2e9,
+                },
+              },
+            }
+          : { ok: false, error: { code: "unavailable", message: "test" } },
+    });
+  });
+  let appListRequests = 0;
+  p.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/auth/apps") appListRequests++;
+  });
+  async function checkAccountOnly() {
+    assert.equal(await p.locator("key1017-app-launcher").count(), 0);
+    assert.equal(
+      await p.evaluate(() => !!customElements.get("key1017-app-launcher")),
+      false,
+    );
+    assert.equal(await p.getByRole("button", { name: "切换应用" }).count(), 0);
+  }
+  await p.goto(pan + "/");
+  await p.evaluate(() => {
+    const a = document.createElement("key1017-account");
+    document.body.append(a);
+    a.remove();
+    document.body.append(a);
+    const b = document.createElement("key1017-login-button");
+    b.setAttribute("return-to", "/%2Fevil");
+    document.body.append(b);
+  });
+  const account = p.locator("key1017-account").first();
+  await account.locator(".trigger").waitFor();
+  assert.equal(calls, 1);
+  assert.equal(await account.locator(".label").textContent(), name);
+  assert.equal(await account.locator("img").count(), 0);
+  assert.equal(
+    await p.locator("key1017-login-button a").getAttribute("href"),
+    "/auth/login?returnTo=%2F",
+  );
+  await checkAccountOnly();
+  await account.locator(".trigger").click();
+  await account.getByText("应用授权").waitFor();
+  await p.keyboard.press("Escape");
+  status = 503;
+  await p.evaluate(() =>
+    window.dispatchEvent(
+      new PageTransitionEvent("pageshow", { persisted: true }),
+    ),
+  );
+  await account.getByText(/服务暂不可用/).waitFor();
+  assert.equal(await account.locator("a").count(), 0);
+  status = 429;
+  await account.getByText(/重试/).click();
+  await account.getByText(/请求过多/).waitFor();
+  await p.goto(pan + "/ui/demo/");
+  await account.locator(".trigger").waitFor();
+  await checkAccountOnly();
+  assert.equal(appListRequests, 0);
+  await p.selectOption("select", "离线");
+  await account.getByText(/网络已断开/).waitFor();
+  await p.selectOption("select", "超时");
+  await account.getByText(/请求超时/).waitFor();
+  await context.close();
+  console.log(
+    "PASS UI slow coalescing remount malicious input restored-page event 503 429",
+  );
+}

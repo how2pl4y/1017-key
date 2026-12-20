@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+export async function ui(p, pan, chat, key) {
+  mkdirSync("test-results/screens", { recursive: true });
+  const account = p.locator("key1017-account"),
+    menu = () => account.locator(".trigger").click();
+  await menu();
+  await account.getByText("安全设置").click();
+  await p.waitForURL(key + "/account/security");
+  await p.goto(pan + "/files");
+  await account.locator(".trigger").focus();
+  await p.keyboard.press("Enter");
+  await account.getByText("应用授权").click();
+  await p.waitForURL(key + "/account/apps");
+  await p.goto(chat + "/");
+  await menu();
+  await account.getByText("退出所有设备").click();
+  await account.getByText("取消", { exact: true }).click();
+  await p.keyboard.press("Escape");
+  await p.setViewportSize({ width: 320, height: 640 });
+  await p.emulateMedia({ colorScheme: "dark" });
+  await menu();
+  await p.screenshot({ path: "test-results/screens/chat-dark.png" });
+  const rect = await account.locator("section").boundingBox();
+  assert(rect && rect.x >= 0 && rect.x + rect.width <= 320);
+  await p.keyboard.press("Escape");
+  await p.setViewportSize({ width: 1080, height: 630 });
+  await p.emulateMedia({ colorScheme: "light" });
+  await menu();
+  await account.getByText("个人资料").waitFor();
+  await p.screenshot({ path: "test-results/screens/account.png" });
+  await p.keyboard.press("Escape");
+  const tab = await p.context().newPage();
+  await tab.goto(chat + "/");
+  await tab.locator("key1017-account .trigger").waitFor();
+  await menu();
+  await account.getByText("仅退出此应用").click();
+  await account.getByText("确认退出").click();
+  await p.waitForURL(chat + "/signed-out");
+  await tab.locator("key1017-account a.primary").waitFor({ timeout: 4000 });
+  await tab.close();
+  await p.goto(chat + "/files");
+  await account.locator(".trigger").waitFor();
+  console.log("PASS UI account settings narrow cancel local");
+}

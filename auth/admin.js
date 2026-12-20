@@ -1,0 +1,156 @@
+import { rand, hash, sql, now, need, valid } from "./src/common.js";
+import { validUsername } from "./src/password.js";
+function registration({ id, name, url, redirect }, center) {
+  need(typeof id === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(id));
+  need(
+    typeof name === "string" &&
+      name.trim() === name &&
+      name.length > 0 &&
+      name.length <= 128,
+  );
+  need(typeof url === "string" && url.length <= 2048 && URL.canParse(url));
+  const parsed = new URL(url);
+  need(
+    parsed.protocol === "https:" &&
+      parsed.origin !== center &&
+      parsed.origin + "/" === url,
+  );
+  need(
+    redirect === parsed.origin + "/auth/callback" && redirect.length <= 2048,
+  );
+  return { id, name, url, redirect };
+}
+
+export async function registerApp(
+  db,
+  input,
+  secret,
+  center,
+  audit = null,
+  enabled = false,
+) {
+  const { id, name, url, redirect } = registration(input, center);
+  need(valid(secret));
+  const insert = sql(db)(
+    "INSERT INTO apps(id,name,url,redirect,digest,enabled) VALUES(?,?,?,?,?,?)",
+    id,
+    name,
+    url,
+    redirect,
+    await hash(secret),
+    enabled ? 1 : 0,
+  );
+  try {
+    await db.batch([insert, ...(audit ? [audit] : [])]);
+  } catch (e) {
+    if (String(e.message).includes("UNIQUE constraint failed"))
+      need(false, "conflict");
+    throw e;
+  }
+}
+
+export function grantStatement(db, uid, id, role, permissions) {
+  need(typeof role === "string" && typeof permissions === "string");
+  const ps = permissions.split(",").filter(Boolean);
+  need(
+    ps.length <= 64 &&
+      [role, ...ps].every((x) => x.trim() === x && x.length && x.length <= 64),
+  );
+  return sql(db)(
+    "INSERT OR REPLACE INTO grants VALUES(?,?,?,?)",
+    uid,
+    id,
+    role,
+    JSON.stringify(ps),
+  );
+}
+
+export async function inviteUser(db, username, owner = false, audit = null) {
+  need(validUsername(username));
+  const q = sql(db),
+    uid = rand(),
+    invite = rand();
+  try {
+    await db.batch([
+      q("INSERT INTO users(id,username) VALUES(?,?)", uid, username),
+      q(
+        "INSERT INTO invites VALUES(?,?,?)",
+        await hash(invite),
+        uid,
+        now() + 86400,
+      ),
+      ...(owner
+        ? [
+            q("INSERT INTO administrators(uid) VALUES(?)", uid),
+            q(
+              "INSERT INTO grants SELECT ?,id,'owner',? FROM apps",
+              uid,
+              '["write"]',
+            ),
+          ]
+        : []),
+      ...(audit ? [audit("user.invite:" + uid)] : []),
+    ]);
+  } catch (e) {
+    if (String(e.message).includes("UNIQUE constraint failed"))
+      need(false, "conflict");
+    throw e;
+  }
+  return { invite };
+}
+
+export async function admin(
+  db,
+  op,
+  name,
+  id,
+  role = "member",
+  permissions = "",
+  domain = "sso.test:8443",
+) {
+  const q = sql(db);
+  if (op === "register" || op === "rotate") {
+    need(/^[a-z][a-z0-9-]{0,31}$/.test(name));
+    const raw = rand();
+    const url = "https://" + name + "." + domain + "/";
+    if (op === "register") {
+      await registerApp(
+        db,
+        {
+          id: name,
+          name: "1017" + name[0].toUpperCase() + name.slice(1),
+          url,
+          redirect: url + "auth/callback",
+        },
+        raw,
+        undefined,
+        null,
+        true,
+      );
+    } else
+      need(
+        (
+          await q(
+            "UPDATE apps SET digest=? WHERE id=?",
+            await hash(raw),
+            name,
+          ).run()
+        ).meta.changes,
+      );
+    return { APP_SECRET: raw, TX_SECRET: rand() };
+  }
+  if (["owner", "invite"].includes(op))
+    return inviteUser(db, name, op === "owner");
+  const u = need(
+    await q("SELECT id FROM users WHERE username=?", name).first(),
+  ).id;
+  if (op === "grant") {
+    await grantStatement(db, u, id, role, permissions).run();
+  } else if (op === "disable")
+    await q("UPDATE users SET enabled=0 WHERE id=?", u).run();
+  else if (op === "administrator")
+    await q("INSERT OR IGNORE INTO administrators(uid) VALUES(?)", u).run();
+  else if (op === "revoke")
+    await q("DELETE FROM grants WHERE uid=? AND app=?", u, id).run();
+  else need(false);
+}

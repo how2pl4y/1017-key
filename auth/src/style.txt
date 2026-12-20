@@ -1,0 +1,483 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f2f8fd, #091a2a);
+  --card: light-dark(#fff, #10283c);
+  --fg: light-dark(#102e4b, #f2faff);
+  --sub: light-dark(#4a667d, #b2cce0);
+  --line: light-dark(#d2e3ef, #2c4a61);
+  --hot: light-dark(#0068a9, #75d8ff);
+  --tint: light-dark(#e3f5ff, #123f5b);
+  --shadow: 0 18px 60px #0e629b13, 0 4px 9px #0e629b06;
+}
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    15px/1.6 system-ui,
+    "Microsoft Yahei",
+    sans-serif;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+header,
+footer,
+header span,
+.brand i,
+aside small,
+button,
+nav a,
+.identity,
+.symbol,
+.continue {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+header {
+  width: min(1180px, 92%);
+  margin: 0 auto;
+  justify-content: space-between;
+  padding: 23px 0 32px;
+  color: var(--sub);
+  font-size: 13px;
+}
+.brand {
+  color: var(--fg);
+  font:
+    bold 23px Arial,
+    sans-serif;
+  letter-spacing: -1px;
+}
+.brand i,
+.symbol {
+  background: #0078bc;
+  color: #ffffff;
+  width: 35px;
+  height: 35px;
+  justify-content: center;
+  border-radius: 11px;
+}
+.brand svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 2.3;
+}
+footer {
+  justify-content: center;
+  font-size: 12px;
+  color: var(--sub);
+  padding: 30px;
+}
+main {
+  margin: auto;
+  width: min(940px, 92%);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  display: grid;
+  grid-template-columns: 44% 56%;
+  isolation: isolate;
+}
+section,
+aside {
+  padding: clamp(28px, 4vw, 48px);
+  min-width: 0;
+}
+aside {
+  position: relative;
+  overflow: hidden;
+  border-radius: 17px 0 0 17px;
+  background:
+    radial-gradient(ellipse at 53% 62%, #ffffffa6, transparent 43%),
+    linear-gradient(155deg, #f2fcff 0%, #d4f3ff 46%, #a3dfff 100%);
+  color: #07385f;
+  display: flex;
+  flex-direction: column;
+}
+.eyebrow {
+  color: #00649b;
+  font: 600 12px/1.5 monospace;
+  letter-spacing: 0.16em;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1,
+h2 {
+  line-height: 1.28;
+  letter-spacing: -0.035em;
+  font-size: 27px;
+}
+aside h1 {
+  font-size: clamp(28px, 3.2vw, 40px);
+  margin: 24px 0 12px;
+}
+p {
+  color: var(--sub);
+  margin: 8px 0 22px;
+  font-size: 14px;
+}
+aside p,
+aside small {
+  color: #225676;
+}
+aside small {
+  margin-top: auto;
+  font-size: 12px;
+}
+aside small svg {
+  color: #006196;
+}
+.art {
+  width: calc(100% + 96px);
+  margin: auto -48px;
+}
+button,
+input,
+select,
+.continue {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-height: 46px;
+  width: 100%;
+  font: inherit;
+  background: var(--card);
+  color: inherit;
+  padding: 9px 14px;
+}
+button,
+.continue {
+  font-weight: 600;
+  justify-content: center;
+  cursor: pointer;
+  margin-top: 12px;
+}
+button:hover,
+nav a:hover {
+  background: var(--bg);
+}
+[data-action="password-login"],
+[data-action="add"],
+.account [data-action="password-change"],
+.continue,
+.result form:first-of-type button,
+[data-action="all"],
+[data-action="password-all"] {
+  background: light-dark(#0073b5, #75d8ff);
+  color: var(--card);
+  border-color: transparent;
+}
+[data-action="register"],
+[data-action="password-register"] {
+  background: var(--tint);
+  border-color: transparent;
+  color: var(--hot);
+}
+button:not(:disabled):hover,
+.continue:hover {
+  box-shadow: 0 0 0 2px var(--hot);
+}
+button:disabled {
+  color: var(--sub);
+  background: var(--bg);
+  border-color: var(--line);
+  cursor: not-allowed;
+  font-size: 13px;
+}
+.rule {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 26px 0 18px;
+  color: var(--sub);
+  font-size: 13px;
+}
+.rule:before,
+.rule:after {
+  content: "";
+  height: 1px;
+  background: var(--line);
+  flex: 1;
+}
+label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  margin-top: 14px;
+}
+input,
+select {
+  display: block;
+  margin-top: 6px;
+  border-color: light-dark(#7797ad, #6389a4);
+  font-size: 16px;
+  font-weight: 400;
+}
+input::placeholder {
+  color: var(--sub);
+}
+:focus-visible {
+  outline: 3px solid var(--hot);
+  outline-offset: 3px;
+}
+#code-help {
+  font-size: 13px;
+  margin: 12px 0 16px;
+}
+.security-widget {
+  margin: 14px 0 10px;
+  max-width: 100%;
+}
+.signin details {
+  margin: 10px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.signin summary {
+  color: var(--hot);
+  font-weight: 600;
+  cursor: pointer;
+}
+.account section > h2 {
+  margin: 24px 0 10px;
+  font-size: 18px;
+}
+a {
+  color: var(--hot);
+  text-decoration: none;
+  font-weight: 600;
+}
+a:hover {
+  text-decoration: underline;
+}
+.signin > a:not([hidden]) {
+  display: flex;
+  justify-content: center;
+  margin-top: 18px;
+}
+output:not(:empty) {
+  display: block;
+  padding: 15px 18px;
+  border-radius: 12px;
+  background: var(--tint);
+  color: var(--hot);
+  grid-column: 1/-1;
+  margin: 18px;
+  user-select: text;
+}
+[hidden],
+output:empty {
+  display: none !important;
+}
+.login main:has(output:not(:empty)) aside {
+  border-bottom-left-radius: 0;
+}
+.login
+  main:has(.continue:not([hidden]))
+  .signin
+  > :not(.continue):not(h2):not(output) {
+  display: none;
+}
+.result main {
+  display: block;
+  max-width: 450px;
+  padding: 38px;
+  text-align: center;
+  font-weight: 600;
+}
+.symbol {
+  margin: 0 auto 20px;
+  width: 50px;
+  height: 50px;
+  border-radius: 16px;
+}
+.symbol svg {
+  width: 26px;
+  height: 26px;
+}
+.result h2 {
+  font-size: 22px;
+  margin-bottom: 20px;
+}
+.result a {
+  display: block;
+  margin-top: 18px;
+}
+.account main {
+  grid-template-columns: 240px 1fr;
+  min-height: 460px;
+  margin-top: 6vh;
+}
+nav {
+  border-right: 1px solid var(--line);
+  padding: 26px 16px;
+  background: light-dark(#f8fcff, #0e2235);
+  border-radius: 17px 0 0 17px;
+}
+.identity,
+nav a {
+  padding: 12px;
+  border-radius: 10px;
+  margin-bottom: 5px;
+  color: var(--sub);
+  font-weight: 500;
+}
+.identity {
+  color: var(--fg);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding-bottom: 24px;
+  margin-bottom: 20px;
+}
+nav svg,
+.identity svg {
+  flex: none;
+}
+nav [aria-current] {
+  background: var(--tint);
+  color: var(--hot);
+  box-shadow: inset 3px 0 var(--hot);
+  font-weight: 650;
+}
+.account section > h1 {
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 24px;
+}
+.account form {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.account button {
+  width: auto;
+  min-height: 40px;
+  font-size: 14px;
+}
+.account form button {
+  margin: 0;
+  color: var(--hot);
+}
+.account form[data-admin] label {
+  flex: 1 1 100%;
+  margin-top: 0;
+}
+.service-list-heading {
+  margin-top: 32px;
+}
+.service {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  margin-top: 16px;
+}
+.service h3, .service h4 {
+  margin: 10px 0;
+}
+.service details {
+  margin: 16px 0;
+}
+.service summary {
+  color: var(--hot);
+  cursor: pointer;
+}
+.account section small,
+dt {
+  display: block;
+  color: var(--sub);
+  font-size: 13px;
+}
+dd {
+  margin: 4px 0 20px;
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  main,
+  .account main {
+    width: min(94%, 520px);
+    display: block;
+    border-radius: 18px;
+    margin: auto;
+  }
+  header {
+    padding: 16px 4px 22px;
+  }
+  aside {
+    display: none;
+  }
+  section,
+  .result main {
+    padding: 24px;
+  }
+  nav {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(52px, 1fr));
+    border-radius: 17px 17px 0 0;
+    padding: 10px 6px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  nav a {
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 0;
+    margin: 0;
+    font-size: 13px;
+  }
+  .identity {
+    display: none;
+  }
+  h2,
+  h1 {
+    font-size: 23px;
+  }
+  .account section > h1 {
+    margin-bottom: 14px;
+  }
+  footer {
+    padding: 20px;
+  }
+  .brand {
+    font-size: 21px;
+  }
+}
+@media (forced-colors: active) {
+  button,
+  [aria-current] {
+    border: 1px solid ButtonText;
+  }
+}
+
+.signin:has(.continue:not([hidden])) > output:not(:empty) {
+  display: block;
+  margin: 24px 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  aside {
+    background: linear-gradient(145deg, #123755, #0d506f);
+    color: #f3fbff;
+  }
+  aside p,
+  aside small {
+    color: #c8e9fa;
+  }
+  aside small svg,
+  .eyebrow {
+    color: #87e4ff;
+  }
+}

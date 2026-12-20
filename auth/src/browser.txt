@@ -1,0 +1,255 @@
+const $ = (s) => document.querySelector(s);
+let active = false;
+const controls = [...document.querySelectorAll("[data-action]")];
+const widget = $("[data-turnstile-sitekey]");
+let widgetId;
+window.on1017TurnstileReady = () => {
+  if (widget && widgetId === undefined) {
+    widgetId = window.turnstile.render(widget, {
+      sitekey: widget.dataset.turnstileSitekey,
+      action: widget.dataset.turnstileAction,
+      size: window.innerWidth < 420 ? "compact" : "flexible",
+      theme: "auto",
+    });
+  }
+};
+const turnstileToken = () =>
+  widgetId === undefined ? undefined : window.turnstile?.getResponse(widgetId);
+function resetTurnstile() {
+  if (widgetId !== undefined) window.turnstile?.reset(widgetId);
+}
+async function identityRequest(path, input) {
+  const r = await fetch("/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    cache: "no-store",
+    redirect: "error",
+    body: JSON.stringify({ ...input, csrf: $("[name=csrf]").value }),
+  });
+  if (!r.ok) throw Object.assign(new Error(), { status: r.status });
+  return r.json();
+}
+const value = (name) => $("[name=" + name + "]")?.value;
+for (const b of controls)
+  b.onclick = async (event) => {
+    event.preventDefault();
+    if (active) return;
+    const action = b.dataset.action,
+      msg = $("output"),
+      passwordAction = action.startsWith("password-"),
+      enroll = action === "register" || action === "password-register",
+      invite = value("invite")?.trim(),
+      newPassword =
+        action === "password-register" || action === "password-change",
+      username = value(
+        action === "password-register" ? "register-username" : "username",
+      )?.trim(),
+      password = value(newPassword ? "new-password" : "password"),
+      confirm = value("confirm-password");
+    if (enroll && !/^[A-Za-z0-9_-]{43}$/.test(invite || "")) {
+      msg.textContent = "请粘贴完整的 43 位邀请码或恢复码。";
+      return;
+    }
+    if (passwordAction) {
+      if (
+        (action === "password-login" || action === "password-register") &&
+        !username
+      ) {
+        msg.textContent = "请输入用户名。";
+        return;
+      }
+      const length = Array.from((password || "").normalize("NFC")).length;
+      if (length < 6 || length > 18 || (newPassword && password !== confirm)) {
+        msg.textContent = newPassword
+          ? "密码应为 6–18 个字符，且两次输入一致。"
+          : "请输入 6–18 个字符的密码。";
+        return;
+      }
+    } else if (
+      !window.isSecureContext ||
+      !window.PublicKeyCredential ||
+      !navigator.credentials?.create ||
+      !PublicKeyCredential.parseCreationOptionsFromJSON ||
+      !PublicKeyCredential.parseRequestOptionsFromJSON ||
+      !PublicKeyCredential.prototype.toJSON
+    ) {
+      msg.textContent = "浏览器缺少通行密钥支持，请使用密码登录或更新浏览器。";
+      return;
+    }
+    const token = turnstileToken();
+    if (widget && !token) {
+      msg.textContent = "请先完成 Cloudflare 安全验证。";
+      return;
+    }
+    active = true;
+    for (const other of controls) other.disabled = true;
+    let stage = passwordAction ? "password" : "begin",
+      complete = false;
+    msg.textContent = "正在请求验证…";
+    try {
+      let result;
+      const t = new URL(location.href).searchParams.get("t");
+      if (passwordAction) {
+        result = await identityRequest("password", {
+          action,
+          username,
+          password,
+          confirm,
+          invite: enroll ? invite : undefined,
+          t,
+          turnstile: token,
+        });
+      } else {
+        const { challenge, options, create } = await identityRequest("begin", {
+          action,
+          invite: enroll ? invite : undefined,
+          t,
+          turnstile: token,
+        });
+        stage = "device";
+        const attachment = value("attachment");
+        if (create && attachment) {
+          options.authenticatorSelection.authenticatorAttachment = attachment;
+          options.hints =
+            attachment === "platform"
+              ? ["client-device"]
+              : ["hybrid", "security-key"];
+        }
+        msg.textContent = create
+          ? "请在系统窗口选择保存位置，并完成 PIN、指纹或面容验证。"
+          : "请使用已登记的通行密钥完成验证。";
+        const credential = create
+          ? await navigator.credentials.create({
+              publicKey:
+                PublicKeyCredential.parseCreationOptionsFromJSON(options),
+            })
+          : await navigator.credentials.get({
+              publicKey:
+                PublicKeyCredential.parseRequestOptionsFromJSON(options),
+            });
+        stage = "finish";
+        msg.textContent = "正在向 1017Key 确认…";
+        result = await identityRequest("finish", {
+          challenge,
+          credential: credential.toJSON(),
+        });
+      }
+      complete = true;
+      if (result.done) {
+        location.replace("/done");
+        return;
+      }
+      if (result.recovery) {
+        for (const input of document.querySelectorAll('input[type="password"]'))
+          input.value = "";
+        msg.textContent = "请离线保存一次性恢复码：" + result.recovery;
+        const next = $("#continue");
+        $(".signin h2").textContent = "保存你的恢复码";
+        next.before(msg);
+        next.hidden = false;
+        msg.tabIndex = -1;
+        msg.focus();
+        return;
+      }
+      location.replace(result.next || $("#continue")?.href || "/account");
+    } catch (e) {
+      if (e.status === 429) msg.textContent = "请求过多，请稍后再试。";
+      else if (stage === "password") {
+        msg.textContent =
+          e.status === 403
+            ? "身份验证未通过。请检查用户名、密码、邀请码或安全验证后重试。"
+            : e.status === 400
+              ? "输入无效或密码不符合要求。"
+              : "服务端未确认结果，请刷新后检查。";
+      } else if (stage === "device") {
+        const hints = {
+          NotAllowedError:
+            "设备验证未完成，可能已取消、超时或没有可用的验证方式。",
+          AbortError: "设备验证已中断，请关闭其他验证窗口。",
+          InvalidStateError: "该设备可能已有通行密钥，请先尝试登录。",
+          NotSupportedError: "当前设备不支持所需的通行密钥。",
+          SecurityError: "请直接在浏览器中打开认证中心并核对域名。",
+        };
+        msg.textContent =
+          (hints[e.name] || "浏览器未能完成通行密钥操作。") +
+          (enroll
+            ? "本次未提交注册。可切换保存位置，或直接在手机浏览器打开本页注册。"
+            : "首次使用请填写邀请码并选择创建通行密钥。") +
+          "（" +
+          e.name +
+          "）";
+      } else if (stage === "finish") {
+        msg.textContent =
+          "服务端未确认结果，请刷新后先尝试登录。若验证已超时，请重新发起。" +
+          (e.status ? " HTTP " + e.status : " 请检查网络。");
+      } else if (e.status === 403 || e.status === 400) {
+        msg.textContent = enroll
+          ? "邀请码或恢复码无效，或安全验证已过期。请检查输入后重试。"
+          : "页面或身份验证已过期，请刷新后重新验证。";
+      } else msg.textContent = "未能开始验证，请检查网络后重试。";
+    } finally {
+      if (!complete) {
+        resetTurnstile();
+        active = false;
+        for (const other of controls) other.disabled = false;
+      }
+    }
+  };
+const passwordForm = $("form[data-password-login]");
+if (passwordForm)
+  passwordForm.onsubmit = (event) => {
+    event.preventDefault();
+    passwordForm.querySelector("[data-action=password-login]").click();
+  };
+for (const form of document.querySelectorAll("form:not([data-password-login])"))
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const button = form.querySelector("button");
+    button.disabled = true;
+    try {
+      const r = await fetch(form.getAttribute("action"), {
+        method: "POST",
+        body: new URLSearchParams(new FormData(form)),
+        redirect: "error",
+      });
+      if (!r.ok) throw Object.assign(new Error(), { status: r.status });
+      const result = await r.json();
+      if (form.hasAttribute("data-admin") && (result.secret || result.invite)) {
+        const section = form.closest("section");
+        const heading = document.createElement("h1");
+        heading.textContent = result.invite ? "用户邀请已创建" : "服务已登记";
+        const note = document.createElement("p");
+        note.textContent = result.invite
+          ? "请将用户名及邀请码安全交付给用户。邀请码有效期 24 小时，离开页面后无法再次查看。"
+          : "服务当前为停用。请立即将 APP_SECRET 安全交付给业务运行时配置操作者，离开页面后无法再次查看。";
+        const label = document.createElement("label");
+        label.textContent = result.invite ? "一次性邀请码" : "APP_SECRET";
+        const input = document.createElement("input");
+        input.readOnly = true;
+        input.autocomplete = "off";
+        input.spellcheck = false;
+        input.value = result.invite || result.secret;
+        label.append(input);
+        const link = document.createElement("a");
+        link.href = "/account/admin";
+        link.textContent = "已保存，返回服务管理";
+        section.replaceChildren(heading, note, label, link);
+        input.focus();
+        window.addEventListener(
+          "pagehide",
+          () => {
+            input.value = "";
+          },
+          { once: true },
+        );
+        return;
+      }
+      location.replace(result.next);
+    } catch (error) {
+      $("output").textContent =
+        form.hasAttribute("data-admin") && error.status === 409
+          ? "用户名、应用标识、服务地址或回调已登记，原记录未覆盖。"
+          : "操作未确认，请刷新后检查。";
+      button.disabled = false;
+    }
+  };

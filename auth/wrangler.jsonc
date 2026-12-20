@@ -1,0 +1,28 @@
+{
+  "name": "1017-key",
+  "main": "src/1017key.js",
+  "compatibility_date": "2026-06-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "AUTH_ORIGIN": "https://key.example.com",
+    "AUDIT_DAYS": "30",
+    "TURNSTILE": "on",
+    "SITE_KEY": "REPLACE_ME"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "1017-key",
+      "database_id": "REPLACE_ME"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "17 * * * *"
+    ]
+  }
+}

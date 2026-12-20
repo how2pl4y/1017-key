@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>1017K · 状态演示</title
+  ><link rel="stylesheet" href="/examples/site.css" />
+  <script type="module" src="./demo.js"></script>
+  <header><a href="./">1017K</a><key1017-account></key1017-account></header>
+  <main>
+    <h1>账号组件演示</h1>
+    <p>切换状态，预览导航栏和账号菜单。此页使用演示数据，不会修改真实账号。</p>
+    <label
+      >模拟状态
+      <select>
+        <option>正常</option>
+        <option>401</option>
+        <option>403</option>
+        <option>429</option>
+        <option>503</option>
+        <option>长用户名</option>
+        <option>头像失败</option>
+        <option>慢网络</option>
+        <option>超时</option>
+        <option>离线</option>
+        <option>撤销未确认</option>
+      </select></label
+    >
+    <div class="tiles">
+      <section class="sample">
+        <b>登录入口</b
+        ><key1017-login-button return-to="/files"
+          >使用 1017Key 登录</key1017-login-button
+        >
+      </section>
+      <section class="sample light">
+        <b>浅色 · 标准模式</b><key1017-account theme="light"></key1017-account>
+      </section>
+      <section class="sample dark">
+        <b>深色 · 紧凑模式</b
+        ><key1017-account compact theme="dark"></key1017-account>
+      </section>
+    </div>
+  </main>
+</html>
