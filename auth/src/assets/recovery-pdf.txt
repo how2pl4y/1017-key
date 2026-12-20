@@ -1,19 +1,40 @@
-// Render the localized account details using the device's fonts, then add
-// selectable recovery-key text to the PDF with a standard PDF font.
+const recoverySerif =
+  '"Times New Roman", Times, "Liberation Serif", "SimSun", "宋体", "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", serif';
+
+function recoveryFilename(username) {
+  const clean = username.replace(
+    /[\x00-\x1f\x7f<>:"/\\|?*@\u202a-\u202e\u2066-\u2069]/g,
+    "_",
+  );
+  const encoder = new TextEncoder();
+  let name = "",
+    size = 0;
+  for (const character of clean) {
+    const bytes = encoder.encode(character).length;
+    if (size + bytes > 230) break;
+    name += character;
+    size += bytes;
+  }
+  return "1017-key-" + (name.trim().replace(/\.+$/, "") || "account") + ".pdf";
+}
+
+// Draw using the device's serif fonts without requiring a font download.
+// The selectable text layer preserves the recovery key when copying from PDF.
 function recoveryDocument(account, created, key, origin) {
   const width = 595,
     height = 842,
-    margin = 50,
+    margin = 54,
+    resolution = 3,
     canvas = document.createElement("canvas");
-  canvas.width = width * 2;
-  canvas.height = height * 2;
+  canvas.width = width * resolution;
+  canvas.height = height * resolution;
   const ctx = canvas.getContext("2d");
-  ctx.scale(2, 2);
+  ctx.scale(resolution, resolution);
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, width, height);
   const font = (size, weight = 400) =>
-    weight + " " + size + "px system-ui, 'Microsoft YaHei', sans-serif";
-  function text(value, y, size, color = "#1c1c1e", weight = 400) {
+    weight + " " + size + "px " + recoverySerif;
+  function text(value, y, size, color = "#202020", weight = 400) {
     ctx.font = font(size, weight);
     ctx.fillStyle = color;
     let line = "";
@@ -23,46 +44,52 @@ function recoveryDocument(account, created, key, origin) {
         line
       ) {
         ctx.fillText(line, margin, y);
-        y += size * 1.5;
+        y += size * 1.45;
         line = "";
       }
       line += character;
     }
     ctx.fillText(line, margin, y);
-    return y + size * 1.5;
+    return y + size * 1.45;
   }
-  text("1017K 统一通行证", 58, 23, "#006bdc", 700);
-  let y = text("账号恢复密钥", 121, 30, "#1c1c1e", 700) + 28;
-  y = text("账号", y, 13, "#66666e", 600);
-  y = text(account, y + 6, 18, "#1c1c1e", 600) + 18;
-  y = text("生成时间", y, 13, "#66666e", 600);
-  y = text(created, y + 6, 15) + 18;
-  y = text("账号服务", y, 13, "#66666e", 600);
-  y = text(origin, y + 6, 14) + 26;
-  ctx.fillStyle = "#f2f2f7";
+  function detail(label, value, y) {
+    y = text(label, y, 12, "#606060");
+    return text(value, y + 4, 17) + 12;
+  }
+
+  text("1017K 统一通行证", 64, 17, "#184f86", 700);
+  text("账号恢复密钥", 110, 30, "#202020", 700);
+  ctx.fillStyle = "#d2d2d2";
+  ctx.fillRect(margin, 126, width - margin * 2, 1);
+  let y = detail("账号", account, 158);
+  y = detail("生成时间", created, y);
+  y = detail("服务地址", origin, y);
+
+  y = text("恢复密钥", y + 11, 13, "#606060", 700);
+  ctx.fillStyle = "#f7f7f7";
+  ctx.strokeStyle = "#bcbcbc";
   ctx.beginPath();
-  ctx.roundRect(margin, y, width - 2 * margin, 88, 20);
+  ctx.roundRect(margin, y, width - margin * 2, 70, 9);
   ctx.fill();
-  ctx.font = font(13, 600);
-  ctx.fillStyle = "#66666e";
-  ctx.fillText("恢复密钥", margin + 16, y + 24);
-  const baseline = y + 57;
-  y += 122;
-  y = text("请妥善保存在安全的离线位置。", y, 16, "#1c1c1e", 600);
-  y = text(
-    "恢复密钥无有效期限。每个账号仅最新生成的一把密钥有效，成功恢复账号后须使用新生成的密钥。",
-    y + 7,
-    14,
+  ctx.stroke();
+  const available = width - margin * 2 - 32;
+  ctx.font = font(24, 700);
+  const keySize = Math.min(
+    24,
+    Math.floor((240 * available) / ctx.measureText(key).width) / 10,
   );
-  text("请勿与其他人分享此文件。", y + 15, 14, "#66666e");
+  ctx.font = font(keySize, 700);
+  ctx.fillStyle = "#202020";
+  const keyX = (width - ctx.measureText(key).width) / 2;
+  const baseline = y + 35 + keySize * 0.32;
+  ctx.fillText(key, keyX, baseline);
+  text("仅最新恢复密钥有效，请妥善保管。", y + 100, 12, "#606060");
 
   const jpeg = Uint8Array.from(
-    atob(canvas.toDataURL("image/jpeg", 0.96).split(",")[1]),
+    atob(canvas.toDataURL("image/jpeg", 0.98).split(",")[1]),
     (character) => character.charCodeAt(0),
   );
   const escaped = key.replace(/[\\()]/g, "\\$&");
-  const keySize = 21;
-  const keyX = (width - key.length * keySize * 0.6) / 2;
   const drawing =
     "q " +
     width +
@@ -71,7 +98,7 @@ function recoveryDocument(account, created, key, origin) {
     " 0 0 cm /Im0 Do Q\n" +
     "BT /F1 " +
     keySize +
-    " Tf 0.11 0.11 0.12 rg 1 0 0 1 " +
+    " Tf 3 Tr 1 0 0 1 " +
     keyX.toFixed(2) +
     " " +
     (height - baseline).toFixed(2) +
@@ -124,7 +151,7 @@ function recoveryDocument(account, created, key, origin) {
     jpeg,
     "\nendstream",
   );
-  object(6, "<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold >>");
+  object(6, "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >>");
   const xref = size;
   append("xref\n0 7\n0000000000 65535 f \n");
   for (const offset of offsets.slice(1))

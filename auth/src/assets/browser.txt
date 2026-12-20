@@ -214,6 +214,7 @@ for (const b of controls)
         $("#recovery-account").textContent = account;
         $("#recovery-created").dateTime = created;
         $("#recovery-created").textContent = createdText;
+        $("#recovery-print-origin").textContent = location.origin;
         $("#recovery-print-code").textContent = code.value;
         document.body.classList.add("recovery-ready");
         panel.hidden = false;
@@ -242,7 +243,7 @@ for (const b of controls)
             const url = URL.createObjectURL(pdf);
             const link = document.createElement("a");
             link.href = url;
-            link.download = "1017-recovery-key.pdf";
+            link.download = recoveryFilename(result.username);
             document.body.append(link);
             link.click();
             link.remove();
@@ -349,6 +350,72 @@ if (passwordForm)
     event.preventDefault();
     passwordForm.querySelector("[data-action=password-login]").click();
   };
+const avatarTypes = ["image/png", "image/jpeg", "image/webp"];
+const avatarSourceLimit = 20 * 1024 * 1024;
+const avatarUploadLimit = 128 * 1024;
+async function compressAvatar(file) {
+  if (!(file instanceof Blob) || !file.size || !avatarTypes.includes(file.type))
+    throw Object.assign(new Error(), { status: 415 });
+  if (file.size > avatarSourceLimit)
+    throw Object.assign(new Error(), { code: "avatar_source_size" });
+
+  let image, imageUrl;
+  try {
+    try {
+      if (typeof createImageBitmap === "function") {
+        image = await createImageBitmap(file);
+      } else {
+        imageUrl = URL.createObjectURL(file);
+        image = new Image();
+        await new Promise((resolve, reject) => {
+          image.onload = resolve;
+          image.onerror = reject;
+          image.src = imageUrl;
+        });
+      }
+    } catch {
+      throw Object.assign(new Error(), { status: 415 });
+    }
+    const width = image.naturalWidth ?? image.width,
+      height = image.naturalHeight ?? image.height;
+    if (!width || !height) throw Object.assign(new Error(), { status: 415 });
+
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (context) {
+      const encode = (quality) =>
+        new Promise((resolve) => canvas.toBlob(resolve, "image/webp", quality));
+      for (let edge = 384; edge >= 64; edge = Math.floor(edge * 0.75)) {
+        const scale = Math.min(1, edge / Math.max(width, height));
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        context.imageSmoothingQuality = "high";
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+        let encoded = await encode(0.82);
+        if (encoded?.type === "image/webp" && encoded.size > avatarUploadLimit)
+          encoded = await encode(0.65);
+        const usable = encoded?.size > 0 && avatarTypes.includes(encoded.type);
+        // Keep an already compact image if encoding cannot reduce it further.
+        if (
+          scale === 1 &&
+          file.size <= avatarUploadLimit &&
+          (!usable || file.size <= encoded.size)
+        )
+          return file;
+        if (usable && encoded.size <= avatarUploadLimit) return encoded;
+      }
+    }
+    throw new Error("Unable to encode avatar within the size limit");
+  } catch (error) {
+    if (error.status === 415) throw error;
+    throw Object.assign(new Error(), { code: "avatar_compress" });
+  } finally {
+    image?.close?.();
+    if (imageUrl) URL.revokeObjectURL(imageUrl);
+  }
+}
+
 for (const form of document.querySelectorAll("form:not([data-password-login])"))
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -358,23 +425,11 @@ for (const form of document.querySelectorAll("form:not([data-password-login])"))
     const data = new FormData(form);
     const avatar = form.hasAttribute("data-avatar");
     try {
-      const file = data.get("avatar");
+      let file;
       if (avatar) {
-        if (
-          !file ||
-          !["image/png", "image/jpeg", "image/webp"].includes(file.type)
-        )
-          throw Object.assign(new Error(), { status: 415 });
-        if (file.size > 2 * 1024 * 1024)
-          throw Object.assign(new Error(), { status: 413 });
-        if (typeof createImageBitmap === "function") {
-          try {
-            const bitmap = await createImageBitmap(file);
-            bitmap.close();
-          } catch {
-            throw Object.assign(new Error(), { status: 415 });
-          }
-        }
+        showToast("正在压缩头像…", "progress");
+        file = await compressAvatar(data.get("avatar"));
+        showToast("正在上传头像…", "progress");
       }
       const r = await fetch(form.getAttribute("action"), {
         method: "POST",
@@ -436,13 +491,17 @@ for (const form of document.querySelectorAll("form:not([data-password-login])"))
       } else location.replace(next.href);
     } catch (error) {
       showToast(
-        avatar && error.status === 413
-          ? "头像不能超过 2 MB。"
-          : avatar && error.status === 415
-            ? "请选择有效的 PNG、JPG 或 WebP 图片。"
-            : form.hasAttribute("data-admin") && error.status === 409
-              ? "用户名、应用标识、服务地址或回调已登记，原记录未覆盖。"
-              : "操作未确认，请刷新后检查。",
+        avatar && error.code === "avatar_source_size"
+          ? "头像原图不能超过 20 MB。"
+          : avatar && error.code === "avatar_compress"
+            ? "头像压缩失败，请选择其他图片后重试。"
+            : avatar && error.status === 413
+              ? "压缩后的头像不能超过 128 KB。"
+              : avatar && error.status === 415
+                ? "请选择有效的 PNG、JPG 或 WebP 图片。"
+                : form.hasAttribute("data-admin") && error.status === 409
+                  ? "用户名、应用标识、服务地址或回调已登记，原记录未覆盖。"
+                  : "操作未确认，请刷新后检查。",
       );
       button.disabled = false;
     }

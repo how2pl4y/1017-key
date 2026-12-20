@@ -51,8 +51,8 @@ ${recoveryPanel(href)}</section>`;
 export function recoveryPanel(href) {
   return `<div id="recovery-panel" class="recovery-card" hidden>
 <div class="recovery-print-only recovery-print-brand">1017K 统一通行证<h2>账号恢复密钥</h2></div>
-<p>请将这把恢复密钥保存在安全的离线位置。离开页面后将无法再次查看完整密钥。</p>
-<dl class="recovery-details"><div><dt>账号</dt><dd id="recovery-account"></dd></div><div><dt>生成时间</dt><dd><time id="recovery-created"></time></dd></div></dl>
+<p class="recovery-guidance">请将这把恢复密钥保存在安全的离线位置。离开页面后将无法再次查看完整密钥。</p>
+<dl class="recovery-details"><div><dt>账号</dt><dd id="recovery-account"></dd></div><div><dt>生成时间</dt><dd><time id="recovery-created"></time></dd></div><div class="recovery-print-only"><dt>服务地址</dt><dd id="recovery-print-origin"></dd></div></dl>
 <label for="recovery-code">恢复密钥</label><textarea id="recovery-code" rows="3" readonly autocomplete="off" autocapitalize="none" spellcheck="false"></textarea>
 <p id="recovery-print-code" class="recovery-print-only"></p>
 <div class="recovery-actions">
@@ -60,6 +60,7 @@ export function recoveryPanel(href) {
 <button id="print-recovery" type="button">打印</button>
 <button id="download-recovery" type="button">下载 PDF</button>
 </div>
+<p class="recovery-print-only recovery-print-note">仅最新恢复密钥有效，请妥善保管。</p>
 <p class="recovery-note">${icon("security")} 恢复密钥无有效期限。每个账号仅最新生成的一把密钥有效，成功恢复账号后须使用新生成的密钥。</p>
 </div>
 <a class="continue" hidden id="continue" href="${href}">已保存，继续</a>`;

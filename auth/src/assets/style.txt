@@ -1,5 +1,8 @@
 :root {
   color-scheme: light dark;
+  --ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", system-ui, sans-serif;
+  --mono-font: "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", ui-monospace, monospace;
+  --recovery-print-font: "Times New Roman", Times, "Liberation Serif", "SimSun", "宋体", "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", serif;
   --page: light-dark(#f2f2f7, #151517);
   --card: light-dark(#ffffff, #232326);
   --block: light-dark(#f2f2f7, #303034);
@@ -24,7 +27,9 @@ body {
   flex-direction: column;
   background: var(--page);
   color: var(--fg);
-  font: 16px/1.48 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  font: 16px/1.55 var(--ui-font);
+  font-kerning: normal;
+  font-optical-sizing: auto;
   overflow-wrap: anywhere;
 }
 header, nav, .intro-security {
@@ -54,7 +59,7 @@ header {
   color: var(--fg);
   font-size: clamp(16px, 2vw, 19px);
   font-weight: 700;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.01em;
   line-height: 1.25;
 }
 .brand i, .intro-mark, .symbol {
@@ -78,7 +83,7 @@ footer {
 }
 main { min-width: 0; }
 h1, h2, h3, h4, p { margin: 0; }
-h1, h2 { line-height: 1.22; letter-spacing: -0.025em; }
+h1, h2 { line-height: 1.3; letter-spacing: -0.01em; }
 h1 { font-size: 34px; font-weight: 700; }
 h2 { font-size: 24px; font-weight: 700; }
 p { color: var(--sub); font-size: 15px; margin: 8px 0 16px; }
@@ -327,7 +332,7 @@ summary::marker { color: var(--hot); }
 .recovery-details > div + div { border-top: 1px solid var(--line); }
 .recovery-details dd { margin: 3px 0 0; overflow-wrap: anywhere; }
 #recovery-code {
-  font: 700 17px/1.65 ui-monospace, monospace;
+  font: 700 17px/1.65 var(--mono-font);
   letter-spacing: .025em;
   text-align: center;
   resize: none;
@@ -522,12 +527,21 @@ dd { margin: 3px 0 16px; font-weight: 600; }
 @media print {
   @page { size: A4; margin: 18mm; }
   .toast { display: none !important; }
-  body.recovery-ready { display: block; background: #fff; color: #1c1c1e; padding: 0; }
+  body.recovery-ready {
+    display: block;
+    background: #fff;
+    color: #202020;
+    padding: 0;
+    font: 12pt/1.5 var(--recovery-print-font);
+    letter-spacing: normal;
+  }
   body.recovery-ready > header,
   body.recovery-ready > footer,
   body.recovery-ready main > aside,
   body.recovery-ready main > nav,
   body.recovery-ready main > section > :not(#recovery-panel),
+  body.recovery-ready .recovery-guidance,
+  body.recovery-ready .recovery-note,
   body.recovery-ready .recovery-actions,
   body.recovery-ready #recovery-code { display: none !important; }
   body.recovery-ready main,
@@ -539,11 +553,24 @@ dd { margin: 3px 0 16px; font-weight: 600; }
   body.recovery-ready #recovery-panel p,
   body.recovery-ready #recovery-panel dt,
   body.recovery-ready #recovery-panel dd { color: #1c1c1e; }
-  body.recovery-ready .recovery-details { background: #fff; padding: 0; }
+  body.recovery-ready .recovery-details { background: #fff; padding: 0; margin: 22pt 0; }
+  body.recovery-ready .recovery-details > div { padding: 6pt 0; border: 0; }
+  body.recovery-ready .recovery-details dt { font-size: 12pt; color: #606060; }
+  body.recovery-ready .recovery-details dd { font-size: 17pt; font-weight: 400; margin: 4pt 0; overflow-wrap: anywhere; }
   body.recovery-ready .recovery-print-only { display: block; }
-  .recovery-print-brand { font-size: 20pt; font-weight: 700; color: #006bdc; margin-bottom: 20pt; }
-  .recovery-print-brand h2 { margin: 14pt 0; color: #1c1c1e; font-size: 25pt; }
-  #recovery-print-code { font: 700 18pt/1.65 ui-monospace, monospace; text-align: center; padding: 16pt; border: 1px solid #006bdc; border-radius: 16pt; overflow-wrap: anywhere; }
+  .recovery-print-brand { font-size: 17pt; font-weight: 700; color: #184f86; padding-bottom: 12pt; border-bottom: 1pt solid #d2d2d2; }
+  .recovery-print-brand h2 { margin: 12pt 0 0; color: #202020; font-size: 30pt; letter-spacing: normal; }
+  body.recovery-ready label[for="recovery-code"] { font: 700 13pt/1.5 var(--recovery-print-font); margin: 0; }
+  #recovery-print-code {
+    font: 700 20pt/1.5 var(--recovery-print-font);
+    text-align: center;
+    margin: 8pt 0 16pt;
+    padding: 16pt;
+    border: 1px solid #bcbcbc;
+    border-radius: 9pt;
+    overflow-wrap: anywhere;
+  }
+  body.recovery-ready .recovery-print-note { font-size: 12pt; margin: 0; color: #606060; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }

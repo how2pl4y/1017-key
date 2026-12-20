@@ -78,11 +78,16 @@ try {
   const downloaded = p.waitForEvent("download");
   await p.getByRole("button", { name: "下载 PDF" }).click();
   const pdfDownload = await downloaded;
-  assert.equal(pdfDownload.suggestedFilename(), "1017-recovery-key.pdf");
+  assert.equal(pdfDownload.suggestedFilename(), "1017-key-测试用户.pdf");
+  assert.equal(
+    await p.evaluate(() => recoveryFilename("测试/@用户")),
+    "1017-key-测试__用户.pdf",
+  );
   try {
     const pdf = readFileSync(await pdfDownload.path());
     assert(pdf.subarray(0, 8).equals(Buffer.from("%PDF-1.4")));
     assert(pdf.includes(Buffer.from(recovery)));
+    assert(pdf.includes(Buffer.from("/BaseFont /Times-Bold")));
   } finally {
     await pdfDownload.delete();
   }
@@ -98,6 +103,16 @@ try {
   assert.equal(await p.locator("#recovery-print-code").textContent(), recovery);
   assert(await p.locator("#recovery-account").isVisible());
   assert(await p.locator("#recovery-created").isVisible());
+  assert.equal(await p.locator("#recovery-print-origin").textContent(), key);
+  assert(await p.locator(".recovery-print-note").isVisible());
+  assert(!(await p.locator(".recovery-note").isVisible()));
+  assert(!(await p.locator(".recovery-guidance").isVisible()));
+  assert.match(
+    await p
+      .locator("#recovery-print-code")
+      .evaluate((e) => getComputedStyle(e).fontFamily),
+    /Times New Roman.*SimSun/,
+  );
   assert(!(await p.locator("#download-recovery").isVisible()));
   await p.emulateMedia({ media: "screen" });
   await p.setViewportSize({ width: 320, height: 700 });
@@ -145,7 +160,10 @@ try {
   await p.click("#continue");
   await p.waitForURL(deep);
   await p.goto(key + "/account/security");
-  assert.equal(await p.locator("time[datetime]").getAttribute("datetime"), printedTime);
+  assert.equal(
+    await p.locator("time[datetime]").getAttribute("datetime"),
+    printedTime,
+  );
   await settingsLayout(p, key);
   await p.goto(deep);
   const api = (path = "/auth/me", page = p) =>

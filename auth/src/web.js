@@ -76,7 +76,7 @@ export default {
         "Referrer-Policy": "no-referrer",
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy":
-          "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; script-src 'self'" +
+          "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; script-src 'self'" +
           (turn
             ? " https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com"
             : ""),
@@ -981,7 +981,7 @@ export default {
             "</dd></dl></div>" +
             '<form data-avatar method="post" action="/account/avatar" enctype="multipart/form-data">' +
             hidden +
-            '<label>头像<input name="avatar" type="file" accept="image/png,image/jpeg,image/webp" required aria-describedby="avatar-help"><small id="avatar-help">支持 PNG、JPG、WebP，最大 2 MB。</small></label>' +
+            '<label>头像<input name="avatar" type="file" accept="image/png,image/jpeg,image/webp" required aria-describedby="avatar-help"><small id="avatar-help">支持 PNG、JPG、WebP，原图最大 20 MB。上传时自动缩小至最长边 384 像素以内，并压缩至 128 KB 以内。</small></label>' +
             '<button type="submit">上传头像</button></form>' +
             (avatar ? form("/account/avatar/remove", "删除头像") : "") +
             "</div>" +
@@ -1027,7 +1027,7 @@ export default {
           invalid_credentials: "用户名或密码无效",
           invalid_password: "密码应为 6–18 个字符且两次输入一致",
           avatar_type: "请选择 PNG、JPG 或 WebP 图片",
-          avatar_size: "头像不能超过 2 MB",
+          avatar_size: "压缩后的头像不能超过 128 KB",
           conflict:
             "用户名、应用标识、服务地址或回调已登记，请返回管理页检查。",
           rate_limited: "请求过多，请稍后再试",

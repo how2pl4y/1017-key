@@ -9,25 +9,90 @@ export async function avatar(p, pan, chat, key) {
     "@测试用户",
   );
   assert.equal(await p.locator(".profile-summary .avatar").textContent(), "测");
-  const upload = async (color) => {
-    const png = await p.evaluate((color) => {
-      const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = 16;
-      const ctx = canvas.getContext("2d");
-      ctx.fillStyle = color;
-      ctx.fillRect(0, 0, 16, 16);
-      return canvas.toDataURL("image/png").split(",")[1];
-    }, color);
+  const upload = async (color, large = false) => {
+    const png = await p.evaluate(
+      ({ color, large }) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = large ? 1200 : 16;
+        canvas.height = large ? 800 : 16;
+        const ctx = canvas.getContext("2d");
+        if (large) {
+          // A noisy PNG exceeds the original upload limit and has a transparent corner.
+          const image = ctx.createImageData(canvas.width, canvas.height);
+          let state = 73;
+          for (let i = 0; i < image.data.length; i += 4) {
+            state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+            image.data[i] = state >>> 24;
+            image.data[i + 1] = (state >>> 16) & 255;
+            image.data[i + 2] = (state >>> 8) & 255;
+            const x = (i / 4) % canvas.width,
+              y = Math.floor(i / 4 / canvas.width);
+            image.data[i + 3] = x < 150 && y < 150 ? 0 : 255;
+          }
+          ctx.putImageData(image, 0, 0);
+        } else {
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, 16, 16);
+        }
+        return canvas.toDataURL("image/png").split(",")[1];
+      },
+      { color, large },
+    );
+    const source = Buffer.from(png, "base64");
+    if (large) assert(source.length > 2 * 1024 * 1024);
     await p.locator("[name=avatar]").setInputFiles({
       name: "avatar.png",
       mimeType: "image/png",
-      buffer: Buffer.from(png, "base64"),
+      buffer: source,
     });
+    if (!large) {
+      // Exercise browsers which decode with HTMLImageElement and encode only PNG.
+      await p.evaluate(() => {
+        window.createImageBitmap = undefined;
+        const toBlob = HTMLCanvasElement.prototype.toBlob;
+        HTMLCanvasElement.prototype.toBlob = function (callback) {
+          return toBlob.call(this, callback, "image/png");
+        };
+      });
+    }
     await Promise.all([
       p.waitForNavigation(),
       p.getByRole("button", { name: "上传头像" }).click(),
     ]);
     await p.locator(".profile-summary img:visible").waitFor();
+    const actual = await p.evaluate(async () => {
+      const response = await fetch("/account/avatar", { cache: "no-store" });
+      const blob = await response.blob();
+      const image = await createImageBitmap(blob);
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0, 1, 1, 0, 0, 1, 1);
+      const result = {
+        type: blob.type,
+        size: blob.size,
+        width: image.width,
+        height: image.height,
+        alpha: context.getImageData(0, 0, 1, 1).data[3],
+      };
+      image.close();
+      return result;
+    });
+    assert(actual.size > 0 && actual.size <= 128 * 1024);
+    assert(actual.size <= source.length);
+    if (large) {
+      assert.equal(actual.type, "image/webp");
+      assert(actual.width <= 384 && actual.height <= 384);
+      assert(Math.abs(actual.width / actual.height - 1.5) < 0.03);
+      assert.equal(actual.alpha, 0);
+      console.log(
+        `Avatar compressed: ${source.length} -> ${actual.size} bytes, ${actual.width}x${actual.height}`,
+      );
+    } else {
+      assert.equal(actual.width, 16);
+      assert.equal(actual.height, 16);
+    }
+    return actual;
   };
   const post = (csrf, type, body) =>
     p.evaluate(
@@ -55,14 +120,14 @@ export async function avatar(p, pan, chat, key) {
               "Content-Type": "image/png",
               "X-CSRF-Token": document.querySelector("input[name=csrf]").value,
             },
-            body: new Uint8Array(2 * 1024 * 1024 + 1),
+            body: new Uint8Array(128 * 1024 + 1),
           })
         ).status,
     ),
     413,
   );
-  await upload("#0055ff");
-  const appUser = async (origin) => {
+  const compressed = await upload("#0055ff", true);
+  const appUser = async (origin, expected) => {
     await p.goto(origin + "/files");
     await p.locator("key1017-account .trigger .portrait img").waitFor();
     assert.equal(
@@ -74,23 +139,21 @@ export async function avatar(p, pan, chat, key) {
     );
     assert.equal(new URL(user.avatar).origin, origin);
     assert.match(user.avatar, /\/auth\/avatar\?v=/);
-    assert.equal(
+    assert.deepEqual(
       await p.evaluate(async (url) => {
         const response = await fetch(url);
-        return (
-          response.status === 200 &&
-          response.headers.get("content-type") === "image/png"
-        );
+        const blob = await response.blob();
+        return { status: response.status, type: blob.type, size: blob.size };
       }, user.avatar),
-      true,
+      { status: 200, type: expected.type, size: expected.size },
     );
     return user.avatar;
   };
-  const first = await appUser(pan);
-  await appUser(chat);
+  const first = await appUser(pan, compressed);
+  await appUser(chat, compressed);
   await p.goto(profile);
-  await upload("#ff5500");
-  assert.notEqual(await appUser(pan), first);
+  const replacement = await upload("#ff5500");
+  assert.notEqual(await appUser(pan, replacement), first);
   await p.goto(profile);
   await Promise.all([
     p.waitForNavigation(),
@@ -108,7 +171,7 @@ export async function avatar(p, pan, chat, key) {
     404,
   );
   console.log(
-    "PASS R2 avatar upload, replacement, removal, cross-app display and CSRF",
+    "PASS R2 avatar compression, replacement, removal, cross-app display and CSRF",
   );
 }
 

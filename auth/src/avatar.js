@@ -1,6 +1,8 @@
 import { need } from "./common.js";
 
-const maxSize = 2 * 1024 * 1024;
+// Keep avatars stored before browser compression readable.
+const maxStoredSize = 2 * 1024 * 1024;
+const maxUploadSize = 128 * 1024;
 const types = ["image/png", "image/jpeg", "image/webp"];
 const key = (uid) => "avatars/" + uid;
 
@@ -52,7 +54,7 @@ export async function readAvatar(bucket, uid) {
   const object = await bucket.get(key(uid));
   if (!object) return null;
   const type = object.httpMetadata?.contentType;
-  need(types.includes(type) && object.size <= maxSize, "unavailable");
+  need(types.includes(type) && object.size <= maxStoredSize, "unavailable");
   return { type, bytes: await object.arrayBuffer() };
 }
 
@@ -60,13 +62,13 @@ export async function writeAvatar(bucket, uid, request) {
   const type = request.headers.get("content-type");
   need(types.includes(type) && request.body, "avatar_type");
   const reader = request.body.getReader();
-  const buffer = new Uint8Array(maxSize);
+  const buffer = new Uint8Array(maxUploadSize);
   let size = 0;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (size + value.byteLength > maxSize) {
+      if (size + value.byteLength > maxUploadSize) {
         await reader.cancel().catch(() => {});
         need(false, "avatar_size");
       }
