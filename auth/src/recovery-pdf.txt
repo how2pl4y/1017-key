@@ -1,0 +1,136 @@
+// Render the localized account details using the device's fonts, then add
+// selectable recovery-key text to the PDF with a standard PDF font.
+function recoveryDocument(account, created, key, origin) {
+  const width = 595,
+    height = 842,
+    margin = 50,
+    canvas = document.createElement("canvas");
+  canvas.width = width * 2;
+  canvas.height = height * 2;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(2, 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, width, height);
+  const font = (size, weight = 400) =>
+    weight + " " + size + "px system-ui, 'Microsoft YaHei', sans-serif";
+  function text(value, y, size, color = "#1c1c1e", weight = 400) {
+    ctx.font = font(size, weight);
+    ctx.fillStyle = color;
+    let line = "";
+    for (const character of Array.from(value)) {
+      if (
+        ctx.measureText(line + character).width > width - 2 * margin &&
+        line
+      ) {
+        ctx.fillText(line, margin, y);
+        y += size * 1.5;
+        line = "";
+      }
+      line += character;
+    }
+    ctx.fillText(line, margin, y);
+    return y + size * 1.5;
+  }
+  text("1017K 统一通行证", 58, 23, "#006bdc", 700);
+  let y = text("账号恢复密钥", 121, 30, "#1c1c1e", 700) + 28;
+  y = text("账号", y, 13, "#66666e", 600);
+  y = text(account, y + 6, 18, "#1c1c1e", 600) + 18;
+  y = text("生成时间", y, 13, "#66666e", 600);
+  y = text(created, y + 6, 15) + 18;
+  y = text("账号服务", y, 13, "#66666e", 600);
+  y = text(origin, y + 6, 14) + 26;
+  ctx.fillStyle = "#f2f2f7";
+  ctx.beginPath();
+  ctx.roundRect(margin, y, width - 2 * margin, 88, 20);
+  ctx.fill();
+  ctx.font = font(13, 600);
+  ctx.fillStyle = "#66666e";
+  ctx.fillText("恢复密钥", margin + 16, y + 24);
+  const baseline = y + 57;
+  y += 122;
+  y = text("请妥善保存在安全的离线位置。", y, 16, "#1c1c1e", 600);
+  y = text(
+    "恢复密钥无有效期限。每个账号仅最新生成的一把密钥有效，成功恢复账号后须使用新生成的密钥。",
+    y + 7,
+    14,
+  );
+  text("请勿与其他人分享此文件。", y + 15, 14, "#66666e");
+
+  const jpeg = Uint8Array.from(
+    atob(canvas.toDataURL("image/jpeg", 0.96).split(",")[1]),
+    (character) => character.charCodeAt(0),
+  );
+  const escaped = key.replace(/[\\()]/g, "\\$&");
+  const keySize = 21;
+  const keyX = (width - key.length * keySize * 0.6) / 2;
+  const drawing =
+    "q " +
+    width +
+    " 0 0 " +
+    height +
+    " 0 0 cm /Im0 Do Q\n" +
+    "BT /F1 " +
+    keySize +
+    " Tf 0.11 0.11 0.12 rg 1 0 0 1 " +
+    keyX.toFixed(2) +
+    " " +
+    (height - baseline).toFixed(2) +
+    " Tm (" +
+    escaped +
+    ") Tj ET\n";
+
+  // A single A4-size PDF page with one raster image and one text stream.
+  const parts = [],
+    offsets = [0],
+    encoder = new TextEncoder();
+  let size = 0;
+  function append(...items) {
+    for (const item of items) {
+      const bytes = typeof item === "string" ? encoder.encode(item) : item;
+      parts.push(bytes);
+      size += bytes.byteLength;
+    }
+  }
+  function object(id, ...items) {
+    offsets[id] = size;
+    append(id + " 0 obj\n", ...items, "\nendobj\n");
+  }
+  append("%PDF-1.4\n");
+  object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+  object(
+    3,
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " +
+      width +
+      " " +
+      height +
+      "] /Resources << /XObject << /Im0 5 0 R >> /Font << /F1 6 0 R >> >> /Contents 4 0 R >>",
+  );
+  object(
+    4,
+    "<< /Length " + encoder.encode(drawing).length + " >>\nstream\n",
+    drawing,
+    "endstream",
+  );
+  object(
+    5,
+    "<< /Type /XObject /Subtype /Image /Width " +
+      canvas.width +
+      " /Height " +
+      canvas.height +
+      " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " +
+      jpeg.length +
+      " >>\nstream\n",
+    jpeg,
+    "\nendstream",
+  );
+  object(6, "<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold >>");
+  const xref = size;
+  append("xref\n0 7\n0000000000 65535 f \n");
+  for (const offset of offsets.slice(1))
+    append(String(offset).padStart(10, "0") + " 00000 n \n");
+  append(
+    "trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n",
+  );
+  return new Blob(parts, { type: "application/pdf" });
+}

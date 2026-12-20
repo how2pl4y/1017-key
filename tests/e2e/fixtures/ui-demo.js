@@ -22,7 +22,7 @@ window.fetch = async (path, { signal }) => {
         id: "demo",
         appId: location.hostname.split(".")[0],
         displayName: name,
-        username: "demo",
+        username: name,
         avatar: state === "头像失败" ? location.origin + "/missing" : null,
         role: "成员",
         permissions: [],
@@ -32,7 +32,7 @@ window.fetch = async (path, { signal }) => {
     },
   });
 };
-await import("../src/1017k-ui.js");
+await import("/assets/1017k-ui.js");
 select.onchange = () => document.querySelector("key1017-account").refresh();
 document.addEventListener("click", (e) => {
   if (e.composedPath().some((n) => n.tagName === "A")) e.preventDefault();

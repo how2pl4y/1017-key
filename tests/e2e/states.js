@@ -56,7 +56,7 @@ export async function states(browser, pan) {
   const account = p.locator("key1017-account").first();
   await account.locator(".trigger").waitFor();
   assert.equal(calls, 1);
-  assert.equal(await account.locator(".label").textContent(), name);
+  assert.equal(await account.locator(".label").textContent(), "@" + name);
   assert.equal(await account.locator("img").count(), 0);
   assert.equal(
     await p.locator("key1017-login-button a").getAttribute("href"),
@@ -79,6 +79,11 @@ export async function states(browser, pan) {
   await account.getByText(/请求过多/).waitFor();
   await p.goto(pan + "/ui/demo/");
   await account.locator(".trigger").waitFor();
+  assert.equal(await p.title(), "1017K 统一通行证 · 状态演示");
+  assert.equal(
+    await p.locator("key1017-login-button a").innerText(),
+    "使用 1017K 统一通行证 登录",
+  );
   await checkAccountOnly();
   assert.equal(appListRequests, 0);
   await p.selectOption("select", "离线");

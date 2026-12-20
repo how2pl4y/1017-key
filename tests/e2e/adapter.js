@@ -1,4 +1,4 @@
-import app from "../../examples/app.js";
+import app from "./fixtures/app.js";
 export default {
   fetch(r, env) {
     const request = new Request(r);

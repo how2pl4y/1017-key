@@ -1,11 +1,12 @@
 import { loginLayout, settingsLayout } from "./layout.js";
 import { states } from "./states.js";
-import { ui } from "./ui.js";
+import { avatar, ui } from "./ui.js";
 import { contract } from "../contract/v1.js";
 import { rand, hash } from "../../auth/src/common.js";
 import { local, url } from "./local.js";
 import { management } from "./management.js";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 const l = await local();
 try {
   const { browser, db, invite } = l;
@@ -65,10 +66,86 @@ try {
   console.log("PASS cancelled credential, invitation retained");
   await p.click("[data-action=register]");
   await p.locator("#continue").waitFor();
-  assert(await p.locator("output").isVisible());
-  const recovery = (await p.locator("output").textContent()).split("：").at(-1);
+  const recoveryField = p.locator("#recovery-code");
+  assert(await recoveryField.isVisible());
+  const recovery = await recoveryField.inputValue();
+  assert.match(recovery, /^[A-HJ-NP-Z2-9]{5}(?:-[A-HJ-NP-Z2-9]{5}){4}$/);
+  assert.equal(await p.locator("#recovery-account").textContent(), "@测试用户");
+  const printedTime = await p
+    .locator("#recovery-created")
+    .getAttribute("datetime");
+  assert(Number.isFinite(Date.parse(printedTime)));
+  const downloaded = p.waitForEvent("download");
+  await p.getByRole("button", { name: "下载 PDF" }).click();
+  const pdfDownload = await downloaded;
+  assert.equal(pdfDownload.suggestedFilename(), "1017-recovery-key.pdf");
+  try {
+    const pdf = readFileSync(await pdfDownload.path());
+    assert(pdf.subarray(0, 8).equals(Buffer.from("%PDF-1.4")));
+    assert(pdf.includes(Buffer.from(recovery)));
+  } finally {
+    await pdfDownload.delete();
+  }
+  await p.evaluate(() => {
+    window.print = () => {
+      window.__printed = true;
+    };
+  });
+  await p.getByRole("button", { name: "打印", exact: true }).click();
+  assert.equal(await p.evaluate(() => window.__printed), true);
+  await p.emulateMedia({ media: "print" });
+  assert(await p.locator("#recovery-print-code").isVisible());
+  assert.equal(await p.locator("#recovery-print-code").textContent(), recovery);
+  assert(await p.locator("#recovery-account").isVisible());
+  assert(await p.locator("#recovery-created").isVisible());
+  assert(!(await p.locator("#download-recovery").isVisible()));
+  await p.emulateMedia({ media: "screen" });
+  await p.setViewportSize({ width: 320, height: 700 });
+  assert(
+    await recoveryField.evaluate(
+      (field) => field.scrollHeight <= field.clientHeight + 1,
+    ),
+    "窄屏应完整显示恢复密钥",
+  );
+  await p.setViewportSize({ width: 1180, height: 820 });
+  await p.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, "writeText", {
+      value: async (value) => {
+        window.__copiedRecovery = value;
+      },
+      configurable: true,
+    });
+  });
+  await p.getByRole("button", { name: "复制恢复密钥" }).click();
+  await p.locator("output").filter({ hasText: "恢复密钥已复制" }).waitFor();
+  assert.equal(
+    await p.evaluate(
+      () =>
+        window.__copiedRecovery ===
+        document.querySelector("#recovery-code").value,
+    ),
+    true,
+  );
+  await p.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, "writeText", {
+      value: async () => {
+        throw new DOMException("blocked", "NotAllowedError");
+      },
+      configurable: true,
+    });
+  });
+  await p.getByRole("button", { name: "复制恢复密钥" }).click();
+  await p.locator("output").filter({ hasText: "请手动复制" }).waitFor();
+  assert(
+    await recoveryField.evaluate(
+      (field) =>
+        field.selectionStart === 0 && field.selectionEnd === field.value.length,
+    ),
+  );
   await p.click("#continue");
   await p.waitForURL(deep);
+  await p.goto(key + "/account/security");
+  assert.equal(await p.locator("time[datetime]").getAttribute("datetime"), printedTime);
   await settingsLayout(p, key);
   await p.goto(deep);
   const api = (path = "/auth/me", page = p) =>
@@ -95,6 +172,8 @@ try {
   assert.equal(a.id, b.id);
   assert.notEqual(a.role, b.role);
   console.log("PASS SSO");
+  assert.equal((await l.mf.dispatchFetch(pan + "/auth/avatar")).status, 401);
+  await avatar(p, pan, chat, key);
   await ui(p, pan, chat, key);
   const probe = await c.newPage();
   const cookies = await c.cookies(),
@@ -297,9 +376,12 @@ try {
   const lost = await open();
   const rp = lost.p;
   await rp.goto(deep);
-  await rp.fill("[name=invite]", recovery);
+  await rp.fill("[name=invite]", recovery.toLowerCase().replaceAll("-", " "));
   await rp.click("[data-action=register]");
   await rp.waitForSelector("#continue:visible");
+  const replacement = await rp.locator("#recovery-code").inputValue();
+  assert.match(replacement, /^[A-HJ-NP-Z2-9]{5}(?:-[A-HJ-NP-Z2-9]{5}){4}$/);
+  assert.notEqual(replacement, recovery);
   await rp.click("#continue");
   await rp.waitForURL(deep);
   assert.equal((await api("/auth/me", rp)).data.user.id, a.id);
@@ -310,6 +392,15 @@ try {
       .bind(await hash(recovery))
       .first(),
     null,
+  );
+  assert.equal(
+    (
+      await db
+        .prepare("SELECT uid FROM recovery WHERE hash=?")
+        .bind(await hash(replacement))
+        .first()
+    ).uid,
+    a.id,
   );
   console.log("PASS one-time recovery");
   await management(rp, lost.c, l, a.id);

@@ -1,11 +1,11 @@
-# 1017Key 业务接入手册 · v1
+# 1017K 统一通行证业务接入手册 · v1
 
-交付给目标业务项目的文件只有 `1017k.js` 和本手册。SDK 为服务端 ES Module，无运行时依赖。保留已有业务代码、账号映射、数据和权限，仅在业务 Worker 的服务端入口接入认证。
+服务端接入所需文件为 `1017k.js` 和本手册，TypeScript 项目可同时使用 `1017k.d.ts`。需要统一的浏览器登录按钮和账号菜单时，从同一 Git 提交取得可选的 `1017k-ui.js`。服务端 SDK 与浏览器组件均为 ES Module，无额外运行时依赖。接入时保留已有业务代码、账号映射、数据和权限。
 
 ## 1. 检查目标业务项目
 
 - 确认 Git 分支及在途改动、Worker 入口、框架、构建根目录、域名和 Cloudflare 发布设置。
-- 确定公开页面、受保护页面和 API、写操作及数据归属检查。预留 `/auth/login`、`/auth/callback`、`/auth/me`、`/auth/apps`、`/auth/csrf`、`/auth/account`、`/auth/logout`、`/auth/logout-global`、`/auth/logout-all`。
+- 确定公开页面、受保护页面和 API、写操作及数据归属检查。预留 `/auth/login`、`/auth/callback`、`/auth/me`、`/auth/avatar`、`/auth/apps`、`/auth/csrf`、`/auth/account`、`/auth/logout`、`/auth/logout-global`、`/auth/logout-all`。
 - 使用中心返回的稳定 `user.id` 关联原业务账号，建立明确的映射关系。避免仅凭可变用户名合并账号，保留现有资源、租户和权限校验。
 - 纯静态前端须增加同源服务端 Worker 或框架服务端入口。认证路由、受保护页面和 API 必须经过该入口；公开静态资源可继续由 Assets 提供。配置 Assets 时确保相关路径优先经过 Worker，例如 `assets.run_worker_first`。
 
@@ -175,6 +175,44 @@ async function signOut() {
 
 身份及个性化响应使用 `Cache-Control: no-store`。应用 Cookie 由 SDK 管理，每个应用保留独立的 HTTPS Host-only 会话。
 
+`user.avatar` 是应用同源头像 URL，未设置时为 `null`。头像由中心存储，SDK 的 `/auth/avatar` 路由验证应用会话后返回图片。展示账号时使用 `@` + `user.username`，头像为空或加载失败时使用用户名首字符。
+
+### 浏览器账号 UI 组件
+
+将 [`1017k-ui.js`](1017k-ui.js) 放在业务应用的公开静态资源目录，并通过同源 HTTPS 加载模块。页面可在需要登录入口或账号菜单的位置使用以下 Web Components。
+
+```html
+<script type="module" src="/assets/1017k-ui.js"></script>
+<key1017-login-button return-to="/workspace">使用 1017K 统一通行证 登录</key1017-login-button>
+<key1017-account></key1017-account>
+```
+
+通常登录入口和导航栏账号菜单按页面需要选择。作为本地 npm 包依赖使用时，也可在业务前端入口中导入 `@hyp0selenia/1017key/ui`。
+
+| 组件或属性 | 用途 |
+| --- | --- |
+| `key1017-login-button` | 显示登录链接 |
+| `key1017-account` | 自动检查当前会话，已登录时显示用户名、头像和账号菜单，401 时显示登录链接 |
+| `return-to` | 登录成功后返回的站内路径，缺省为当前路径及查询串 |
+| `label` | 自定义登录入口文案，也可使用组件内的文字 |
+| `theme="light"` / `theme="dark"` | 指定浅色或深色主题，缺省跟随浏览器配色 |
+| `compact` | 导航栏账号菜单紧凑模式 |
+| `--key-accent` | 通过宿主元素的 CSS 自定义属性调整强调色 |
+| `refresh()` | 业务会话状态变化后，可主动刷新组件 |
+
+组件使用 Shadow DOM 隔离样式，需要支持 Web Components、构造样式表及 Popover API 的现代浏览器。业务页面负责组件的位置和整体导航布局。
+
+### SDK 与 UI 开发规范
+
+- 服务端 SDK 和 UI 使用同一版本。业务 SDK 负责认证路由、会话、权限及 CSRF 校验，UI 只通过业务应用同源的 `/auth/*` 路由交互。业务服务端仍须保护每个需要授权的页面和 API。
+- 公开的 `/signed-out` 页面用于本应用退出后的落地提示。账号菜单中的全局退出与所有设备退出仍进入中心确认流程，设备管理入口位于中心安全设置。
+- UI 模块从业务应用同源静态资源目录加载。内容安全策略应允许同源脚本、API 请求和头像图片，业务应用按实际用途保留其他必要的策略。
+- 登录、加载、无权限、限流、服务不可用、网络断开和超时等状态需要对应的用户提示。只有确认为 401 时才显示登录入口，写操作失败时按实际结果提示并允许重新检查登录状态。
+- 使用「1017K 统一通行证」品牌名称、`@用户名` 和同源头像；头像未设置或加载失败时显示用户名首字符。用户 ID 仅用于内部身份关联，界面上的用户数据通过文本节点安全渲染。
+- 账号组件采用 Prism UI 的视觉体系，使用 Vivid 蓝色强调色、按层级区分页面和卡片表面、连续圆角、胶囊控件和半透明菜单。随系统切换亮暗主题，保留键盘焦点和减少动态效果设置。
+- 组件保持无框架依赖，通过公开属性和方法定制。重复挂载、卸载、跨标签页会话变更、键盘操作以及窄屏布局均应保持可用。
+- SDK 对外行为或 UI 组件能力变更时，同步本手册、对应类型声明和测试。在仓库根目录运行 `npm run check`；本地 UI 状态预览可通过 `npm run dev` 启动。测试页面位于 `tests/e2e/fixtures`。
+
 ## 4. 通过 Cloudflare 发布业务 Worker
 
 在业务仓库完成验证并提交改动。Cloudflare Worker 的 Settings → Build 连接该仓库，配置实际生产分支（例如 `main`）、Worker 所在构建根目录、安装/构建命令（例如 `npm ci && npm run build`）以及 Cloudflare 构建环境执行的 `npx wrangler deploy`。校验该 Worker 自己的域名、业务绑定、AUTH 命名入口和运行时 Secrets，合入生产分支触发 Git 构建。核对 Cloudflare Builds 中实际部署的 Git SHA。
@@ -189,5 +227,6 @@ async function signOut() {
 | 未授权账号、错误回调或 APP_SECRET | 拒绝登录，无法建立应用会话 |
 | 退出本应用 | 随后保护 API 401；公开退出页可访问 |
 | 管理员停用服务、撤销授权 | 拒绝后续会话验证及重新登录 |
+| 使用浏览器账号 UI | 登录入口、头像回退、账号菜单及退出操作正常；桌面、窄屏和异常状态均可操作 |
 
 交付时填写实际仓库、生产分支、业务 Git SHA、Cloudflare 构建和部署 SHA、实际 HTTPS 地址及逐项实测结果。缺少目标仓库访问、管理后台权限、实际运行时 Secrets 或绑定时，说明具体所需的操作者和操作，按实现、发布、验证状态交接。

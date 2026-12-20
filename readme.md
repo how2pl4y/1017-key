@@ -1,12 +1,12 @@
-# 1017Key
+# 1017K 统一通行证
 
-1017Key 是一个运行在 Cloudflare 上的统一认证中心。用户可以用一个账号和多种登录凭据访问已授权的应用，应用通过服务端 SDK 接入统一登录，无需各自维护密码和登录会话。
+1017K 统一通行证是一个运行在 Cloudflare 上的统一认证服务。用户可以用一个账号和多种登录凭据访问已授权的应用，应用通过服务端 SDK 接入统一登录，无需各自维护密码和登录会话。
 
-- 用户支持密码、WebAuthn 通行密钥、恢复码和多设备会话。
+- 用户支持密码、WebAuthn 通行密钥、恢复密钥和多设备会话。
 - 管理员可以邀请用户、登记应用、管理应用角色和权限、停用服务及轮换应用密钥。
 - 认证中心使用 Cloudflare Workers、D1 和 Turnstile，业务 Worker 通过 Service Binding 调用认证服务。
 
-本仓库包含认证中心、业务接入 SDK、两个本地演示应用和测试。使用自己的 Cloudflare 账户即可部署。
+本仓库包含认证中心、业务接入 SDK（服务端 SDK 和浏览器账号组件）以及本地验收测试。使用自己的 Cloudflare 账户即可部署。
 
 [部署认证中心](#部署认证中心) · [首次注册](#首次注册) · [接入业务应用](#接入业务应用) · [本地开发](#本地开发) · [更新和维护](#更新和维护)
 
@@ -22,6 +22,7 @@
 | --- | --- |
 | Worker | 创建一个名为 `1017-key` 的 Worker，可先部署 Hello World 模板 |
 | D1 数据库 | 创建名为 `1017-key` 的空数据库，记录数据库 UUID |
+| R2 存储桶 | 创建或复用私有存储桶 `1017-key`，Worker 通过 `AVATARS` 绑定读写头像 |
 | 自定义域名 | 选择一个正式的认证中心子域名，例如 `key.example.com`，部署时替换为自己的实际域名 |
 | Turnstile | 创建 Managed Widget，并将实际认证中心主机名添加到 Hostnames，记录 Site Key 和 Secret Key |
 
@@ -163,7 +164,7 @@ Cloudflare 会为构建流程使用相应的部署 Token。`TURNSTILE_SECRET` �
 1. 使用浏览器打开正式认证中心的 `/account` 页面。
 2. 打开前面生成的 `owner.txt`，将 43 位邀请码粘贴到页面的「首次注册或恢复账号」区域。
 3. 选择「设置密码」并填写部署时指定的管理员用户名及 6–18 字符的密码，或选择「创建通行密钥」。
-4. 完成 Turnstile 安全验证，注册成功后离线保存页面给出的一次性恢复码。
+4. 完成 Turnstile 安全验证，注册成功后离线保存页面给出的恢复密钥。
 5. 登录后进入 `/account/admin` 的「服务管理」。现在可以邀请其他用户和登记业务应用。
 
 如果仍在部署时使用的 PowerShell 窗口，可运行 `notepad (Join-Path $delivery 'owner.txt')` 打开邀请码文件。
@@ -174,19 +175,26 @@ Cloudflare 会为构建流程使用相应的部署 Token。`TURNSTILE_SECRET` �
 | --- | --- |
 | `/account` | 登录、注册及账号管理 |
 | `/account/profile` | 个人资料 |
-| `/account/security` | 密码及通行密钥管理 |
-| `/account/devices` | 设备与登录会话 |
+| `/account/security` | 密码、通行密钥、恢复密钥、设备与登录会话管理 |
 | `/account/apps` | 已授权应用 |
 | `/account/admin` | 全局管理员的用户邀请及服务管理 |
 
 其他用户可由管理员输入用户名生成邀请，并在 24 小时内完成注册。普通用户需要管理员授权后才能访问对应的业务应用。恢复账号会重新设置登录凭据并结束所有会话，修改密码会使其他会话失效。
 
+恢复账号时，在登录页的「邀请码或恢复密钥」输入框粘贴最新恢复密钥，再设置新密码或创建通行密钥。使用恢复密钥设置密码时可以留空用户名。恢复密钥由 25 位字母数字组成，按 5 组排列，输入时可以忽略分隔符和字母大小写。
+
+恢复密钥无有效期限，每个账号仅最新生成的一把密钥有效。成功恢复账号时会自动生成新的恢复密钥，也可以在「安全设置」中主动生成。安全设置显示上一次生成时间。生成时需要近期身份验证，页面仅在生成时展示完整密钥，可复制、打印或下载包含账号、生成时间及密钥的 PDF。
+
+个人资料页可上传、替换或删除头像，支持 PNG、JPG、WebP，最大 2 MB。头像保存在私有 R2 存储桶，授权的业务应用可通过同源 `/auth/avatar` 获取当前用户的头像。未上传时显示用户名首字符，界面以 `@用户名` 展示账号。
+
 ## 接入业务应用
 
-将同一 Git 提交中的以下两个文件复制到业务 Worker 项目。
+从同一 Git 提交中取得业务接入文件。
 
-- [sdk/1017k.js](sdk/1017k.js) — 服务端 SDK，无额外运行时依赖。
-- [sdk/readme.md](sdk/readme.md) — 完整的业务接入手册，含可运行 Worker 示例。
+- [sdk/1017k.js](sdk/1017k.js) — 必需的服务端 SDK，无额外运行时依赖。
+- [sdk/readme.md](sdk/readme.md) — 业务接入手册，含可运行 Worker 示例、浏览器账号 UI 接入及开发规范。
+- [sdk/1017k.d.ts](sdk/1017k.d.ts) — TypeScript 项目可同时使用类型声明。
+- [sdk/1017k-ui.js](sdk/1017k-ui.js) — 可选的浏览器账号 UI，提供登录按钮、用户头像、账号菜单和退出操作。
 
 以一个名为 `notes` 的应用为例，管理员可以这样开通服务。
 
@@ -215,18 +223,21 @@ npm run check
 | 命令 | 用途 |
 | --- | --- |
 | `npm test` | 认证中心、初始化 SQL 和 SDK 单元测试 |
-| `npm run build` | 认证中心 dry-run、业务示例打包和 UI 语法检查 |
-| `npm run e2e` | D1、Service Binding、登录、权限、退出和双文件接入端到端测试 |
+| `npm run build` | 认证中心 dry-run、服务端 SDK 和 UI 语法检查 |
+| `npm run e2e` | D1、Service Binding、登录、权限、退出、SDK 接入和账号 UI 端到端测试 |
 | `npm run check` | 依次执行上述测试及构建 |
-| `npm run dev` | 启动带本地持久化数据的认证中心和两个演示应用，并打开专用测试浏览器 |
+| `npm run dev` | 启动带本地持久化数据的认证中心和两个测试应用，并打开专用测试浏览器 |
+
+构建检查在内存或临时构建位置完成，生产发布由 Wrangler 从 Worker 源码打包。
 
 运行 `npm run dev` 后，可以通过专用浏览器访问以下地址。
 
 | 本地页面 | 地址 |
 | --- | --- |
 | 认证中心管理 | `https://key.sso.test:8443/account/admin` |
-| Pan 示例 | `https://pan.sso.test:8443/files` |
-| Chat 示例 | `https://chat.sso.test:8443/files` |
+| Pan 测试应用 | `https://pan.sso.test:8443/files` |
+| Chat 测试应用 | `https://chat.sso.test:8443/files` |
+| 账号 UI 状态预览 | `https://pan.sso.test:8443/ui/demo/` |
 
 本地管理员邀请码位于 `.local/invite`，数据库位于 `auth/.local/db`，本地密码密钥位于 `auth/.local/password-pepper`。测试使用临时数据库，截图位于 `test-results/screens/`。生产环境持续启用 Turnstile，本地专用演练允许关闭它，自动测试另使用模拟 Siteverify 检查验证失败和重放行为。
 
@@ -294,7 +305,7 @@ SELECT id FROM users WHERE id = '<已核验的用户 ID>' AND enabled = 1;
 DELETE FROM administrators WHERE uid = '<已核验的用户 ID>';
 ```
 
-安全漏洞可通过 [GitHub 私密漏洞报告](https://github.com/hyp0selenia/1017-key/security/advisories/new) 联系维护者，提供受影响版本和脱敏复现步骤。请勿在公开 Issue、PR、日志或截图中提交邀请码、恢复码、Cookie、认证请求、数据库导出、Secrets 和真实用户信息。
+安全漏洞可通过 [GitHub 私密漏洞报告](https://github.com/hyp0selenia/1017-key/security/advisories/new) 联系维护者，提供受影响版本和脱敏复现步骤。请勿在公开 Issue、PR、日志或截图中提交邀请码、恢复密钥、Cookie、认证请求、数据库导出、Secrets 和真实用户信息。
 
 ## 项目结构
 
@@ -305,21 +316,24 @@ auth/                  认证中心 Worker、账户页面和 D1 数据库
   prepare-production.js  生产初始化及首次邀请
   configure-build.js     从构建变量生成生产配置
   wrangler.jsonc       Worker 配置模板
-sdk/                   服务端接入 SDK、类型声明及接入手册
-examples/              Pan、Chat 本地业务实例
-ui/                    可选的浏览器账号组件
+sdk/                   业务 SDK 与开发规范
+  1017k.js             服务端认证 SDK
+  1017k.d.ts           服务端 SDK 类型声明
+  1017k-ui.js          可选的浏览器账号组件
+  readme.md            接入、UI 开发与验收规范
 tests/                 SDK、RPC 契约和端到端测试
+  e2e/fixtures/        仅供本地开发、账号 UI 预览及端到端测试的业务页面
 .github/workflows/     GitHub CI
 ```
 
-认证中心的主要入口位于 [auth/src/1017key.js](auth/src/1017key.js)，业务 SDK 位于 [sdk/1017k.js](sdk/1017k.js)，协议及安全行为由 [v1 RPC 契约](#v1-rpc-契约) 和现有测试共同定义。修改 SDK 对外行为时，应同步类型声明、业务接入手册和回归测试。接入手册中的 `<!-- worker-example -->` 标记供端到端测试执行完整示例。
+认证中心的主要入口位于 [auth/src/1017key.js](auth/src/1017key.js)，业务 SDK 位于 [sdk/1017k.js](sdk/1017k.js)，账号 UI 组件位于 [sdk/1017k-ui.js](sdk/1017k-ui.js)。协议及安全行为由 [v1 RPC 契约](#v1-rpc-契约) 和现有测试共同定义。修改 SDK 或 UI 对外行为时，应同步对应的类型声明、[SDK 开发规范](sdk/readme.md)和回归测试。接入手册中的 `<!-- worker-example -->` 标记供端到端测试执行完整示例。
 
 ## v1 RPC 契约
 
 <details>
 <summary>展开协议字段与错误码</summary>
 
-1017Key 采用自有 v1 协议，支持下文定义的授权、会话及退出接口。使用 Unix 秒，到点失效。ID 为不透明的 1–128 字符；应用 ID 格式 `[a-z][a-z0-9-]{0,31}`。token、state、verifier、challenge、code、密钥、CSRF 均为 32 字节随机值或等长摘要的无填充 base64url。URL ≤ 2048 字符；除另有注明，字段均必填非空。所有身份响应为 `no-store`、`no-referrer`。
+1017K 统一通行证采用自有 v1 协议，支持下文定义的授权、会话及退出接口。使用 Unix 秒，到点失效。ID 为不透明的 1–128 字符；应用 ID 格式 `[a-z][a-z0-9-]{0,31}`。token、state、verifier、challenge、code、应用密钥、CSRF 均为 32 字节随机值或等长摘要的无填充 base64url。URL ≤ 2048 字符；除另有注明，字段均必填非空。所有身份响应为 `no-store`、`no-referrer`。
 
 | Cookie | 有效期 |
 | --- | --- |
@@ -334,7 +348,7 @@ tests/                 SDK、RPC 契约和端到端测试
 - `GET /auth/login` 可带 `returnTo`，接受不超过 512 字节的站内路径与查询串，默认 `/`。拒绝网络路径、反斜线和认证路径。
 - SDK 303 跳转中心 `/authorize`，参数为 `client_id`、`redirect_uri`（逐字登记的业务 origin + `/auth/callback`）、`response_type=code`、`state`、`code_challenge`（SHA256(verifier) 的 base64url）及 `code_challenge_method=S256`。`prompt` 可省（自动后交互）、`none`（禁止交互）、`login`（强制交互）。重复参数、停用应用或回调不符返回 400。
 - 有效中心主会话和显式授权才能返回 `/auth/callback?state=原值`，并追加互斥的 `code` 或 `error`（`access_denied` 403、`login_required` 401、`cancelled` 400）。授权码绑定应用、主会话、回调与挑战，60 秒内单次兑换。成功 303 回原路径，失败停止跳转。
-- `GET /auth/account?section=profile|security|devices|apps` 303 跳转中心对应 `/account/` 页面，默认 `profile`。
+- `GET /auth/account?section=profile|security|devices|apps` 303 跳转中心对应 `/account/` 页面，默认 `profile`。原 `devices` 入口跳转至 `/account/security#devices`。
 - 无授权时中心可以显示 403 拒绝页，由「返回应用」携带 `access_denied` 和原 state，禁止直接重启授权；取消登录时通过一次性 `/resume` 事务返回 `cancelled`。
 
 ### 同源 JSON 与内部 Service Binding
@@ -345,6 +359,7 @@ tests/                 SDK、RPC 契约和端到端测试
 | --- | --- | --- | --- |
 | 回调内部 | `exchangeCode` | code, redirectUri, verifier | `{sessionToken,user}` |
 | GET `/auth/me` | `verifySession` | sessionToken | `{user}` |
+| GET `/auth/avatar` | `getAvatar` | sessionToken | `{image:{type,bytes}｜null}`，业务路由返回图片或 HTTP 404 |
 | GET `/auth/apps` | `getAuthorizedApps` | sessionToken | `{apps}` |
 | POST `/auth/logout` | `revokeAppSession` | sessionToken | `{signedOut:true}` |
 | POST `/auth/logout-global` 或 `/auth/logout-all` | `createLogoutTransaction` | sessionToken, scope=`global` 或 `all` | `{continueUrl}` |

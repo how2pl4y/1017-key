@@ -1,4 +1,34 @@
 const $ = (s) => document.querySelector(s);
+const toast = $("#toast"),
+  toastMessage = toast.querySelector("output"),
+  toastDismiss = $("#toast-dismiss"),
+  toastReverify = $("#toast-reverify");
+let toastTimer;
+function dismissToast() {
+  clearTimeout(toastTimer);
+  toast.removeAttribute("data-visible");
+  toastMessage.textContent = "";
+  toastDismiss.hidden = toastReverify.hidden = true;
+}
+function showToast(message, kind = "error", reverify = false) {
+  clearTimeout(toastTimer);
+  toast.dataset.kind = kind;
+  toast.dataset.visible = "";
+  toastDismiss.hidden = false;
+  toastReverify.hidden = !reverify;
+  toastMessage.textContent = message;
+  if (kind !== "progress" && !reverify)
+    toastTimer = setTimeout(dismissToast, kind === "error" ? 10000 : 5000);
+}
+toastDismiss.onclick = dismissToast;
+document.addEventListener("invalid", (event) => {
+  const field = event.target;
+  event.preventDefault();
+  if (field.form && field.form.querySelector(":invalid") !== field) return;
+  field.focus();
+  showToast(field.validationMessage);
+}, true);
+
 let active = false;
 const controls = [...document.querySelectorAll("[data-action]")];
 const widget = $("[data-turnstile-sitekey]");
@@ -10,6 +40,8 @@ window.on1017TurnstileReady = () => {
       action: widget.dataset.turnstileAction,
       size: window.innerWidth < 420 ? "compact" : "flexible",
       theme: "auto",
+      "refresh-expired": "auto",
+      "refresh-timeout": "auto",
     });
   }
 };
@@ -22,11 +54,16 @@ async function identityRequest(path, input) {
   const r = await fetch("/" + path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    referrerPolicy: "origin",
     cache: "no-store",
     redirect: "error",
     body: JSON.stringify({ ...input, csrf: $("[name=csrf]").value }),
   });
-  if (!r.ok) throw Object.assign(new Error(), { status: r.status });
+  if (!r.ok) {
+    const result = await r.json().catch(() => null);
+    throw Object.assign(new Error(), { status: r.status, code: result?.error });
+  }
   return r.json();
 }
 const value = (name) => $("[name=" + name + "]")?.value;
@@ -35,8 +72,8 @@ for (const b of controls)
     event.preventDefault();
     if (active) return;
     const action = b.dataset.action,
-      msg = $("output"),
       passwordAction = action.startsWith("password-"),
+      recoveryAction = action === "recovery-generate",
       enroll = action === "register" || action === "password-register",
       invite = value("invite")?.trim(),
       newPassword =
@@ -46,50 +83,54 @@ for (const b of controls)
       )?.trim(),
       password = value(newPassword ? "new-password" : "password"),
       confirm = value("confirm-password");
-    if (enroll && !/^[A-Za-z0-9_-]{43}$/.test(invite || "")) {
-      msg.textContent = "请粘贴完整的 43 位邀请码或恢复码。";
+    if (enroll && !invite) {
+      showToast("请输入完整的邀请码或恢复密钥。");
       return;
     }
     if (passwordAction) {
-      if (
-        (action === "password-login" || action === "password-register") &&
-        !username
-      ) {
-        msg.textContent = "请输入用户名。";
+      if (action === "password-login" && !username) {
+        showToast("请输入用户名。");
         return;
       }
       const length = Array.from((password || "").normalize("NFC")).length;
       if (length < 6 || length > 18 || (newPassword && password !== confirm)) {
-        msg.textContent = newPassword
+        showToast(newPassword
           ? "密码应为 6–18 个字符，且两次输入一致。"
-          : "请输入 6–18 个字符的密码。";
+          : "请输入 6–18 个字符的密码。");
         return;
       }
-    } else if (
+    } else if (!recoveryAction && (
       !window.isSecureContext ||
       !window.PublicKeyCredential ||
       !navigator.credentials?.create ||
       !PublicKeyCredential.parseCreationOptionsFromJSON ||
       !PublicKeyCredential.parseRequestOptionsFromJSON ||
       !PublicKeyCredential.prototype.toJSON
-    ) {
-      msg.textContent = "浏览器缺少通行密钥支持，请使用密码登录或更新浏览器。";
+    )) {
+      showToast("浏览器缺少通行密钥支持，请使用密码登录或更新浏览器。");
+      return;
+    }
+    if (widgetId !== undefined && window.turnstile?.isExpired?.(widgetId)) {
+      resetTurnstile();
+      showToast("安全验证已失效，正在更新。完成后请再次点击。");
       return;
     }
     const token = turnstileToken();
     if (widget && !token) {
-      msg.textContent = "请先完成 Cloudflare 安全验证。";
+      showToast("请先完成 Cloudflare 安全验证。");
       return;
     }
     active = true;
     for (const other of controls) other.disabled = true;
-    let stage = passwordAction ? "password" : "begin",
+    let stage = recoveryAction ? "recovery" : passwordAction ? "password" : "begin",
       complete = false;
-    msg.textContent = "正在请求验证…";
+    showToast("正在请求验证…", "progress");
     try {
       let result;
       const t = new URL(location.href).searchParams.get("t");
-      if (passwordAction) {
+      if (recoveryAction) {
+        result = await identityRequest("account/recovery", { turnstile: token });
+      } else if (passwordAction) {
         result = await identityRequest("password", {
           action,
           username,
@@ -115,9 +156,9 @@ for (const b of controls)
               ? ["client-device"]
               : ["hybrid", "security-key"];
         }
-        msg.textContent = create
+        showToast(create
           ? "请在系统窗口选择保存位置，并完成 PIN、指纹或面容验证。"
-          : "请使用已登记的通行密钥完成验证。";
+          : "请使用已登记的通行密钥完成验证。", "progress");
         const credential = create
           ? await navigator.credentials.create({
               publicKey:
@@ -128,7 +169,7 @@ for (const b of controls)
                 PublicKeyCredential.parseRequestOptionsFromJSON(options),
             });
         stage = "finish";
-        msg.textContent = "正在向 1017Key 确认…";
+        showToast("正在向 1017K 统一通行证 确认…", "progress");
         result = await identityRequest("finish", {
           challenge,
           credential: credential.toJSON(),
@@ -142,25 +183,93 @@ for (const b of controls)
       if (result.recovery) {
         for (const input of document.querySelectorAll('input[type="password"]'))
           input.value = "";
-        msg.textContent = "请离线保存一次性恢复码：" + result.recovery;
-        const next = $("#continue");
-        $(".signin h2").textContent = "保存你的恢复码";
-        next.before(msg);
+        const next = $("#continue"),
+          panel = $("#recovery-panel"),
+          code = $("#recovery-code"),
+          section = panel.closest("section"),
+          heading = section.querySelector("h1,h2");
+        heading.textContent = "保存你的恢复密钥";
+        dismissToast();
+        section.replaceChildren(heading, panel, next);
+        code.value = result.recovery;
+        const account = "@" + result.username;
+        const created = new Date(result.generatedAt * 1000).toISOString();
+        const createdText = created.slice(0, 19).replace("T", " ") + " UTC";
+        $("#recovery-account").textContent = account;
+        $("#recovery-created").dateTime = created;
+        $("#recovery-created").textContent = createdText;
+        $("#recovery-print-code").textContent = code.value;
+        document.body.classList.add("recovery-ready");
+        panel.hidden = false;
         next.hidden = false;
-        msg.tabIndex = -1;
-        msg.focus();
+        code.focus();
+        code.select();
+        $("#copy-recovery").onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(code.value);
+            showToast("恢复密钥已复制。", "success");
+          } catch {
+            code.focus();
+            code.select();
+            showToast("恢复密钥已选中，请手动复制。", "info");
+          }
+        };
+        $("#print-recovery").onclick = () => window.print();
+        $("#download-recovery").onclick = () => {
+          try {
+            const pdf = recoveryDocument(account, createdText, code.value, location.origin);
+            const url = URL.createObjectURL(pdf);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = "1017-recovery-key.pdf";
+            document.body.append(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
+            showToast("恢复密钥 PDF 已生成。", "success");
+          } catch {
+            showToast("无法下载 PDF，请使用打印功能保存为 PDF。");
+          }
+        };
+        window.addEventListener(
+          "pagehide",
+          () => {
+            code.value = "";
+            $("#recovery-print-code").textContent = "";
+          },
+          { once: true },
+        );
         return;
       }
       location.replace(result.next || $("#continue")?.href || "/account");
     } catch (e) {
-      if (e.status === 429) msg.textContent = "请求过多，请稍后再试。";
+      if (e.status === 429) showToast("请求过多，请稍后再试。");
+      else if (e.code === "csrf_expired")
+        showToast("页面登录状态已变化或超时，请刷新页面后重试。");
+      else if (e.code === "reauth_required")
+        showToast("需要在 5 分钟内验证账号身份，请点击“重新验证”后继续。", "error", true);
+      else if (e.code === "turnstile_expired")
+        showToast("安全验证已失效或已使用，正在更新。完成后请再次点击。");
+      else if (e.code === "turnstile_invalid")
+        showToast("安全验证未通过，请完成新的 Cloudflare 安全验证后重试。");
+      else if (e.code === "turnstile_mismatch")
+        showToast("安全验证与当前页面不匹配，请刷新后重试。若仍然失败，请联系管理员。");
+      else if (e.code === "challenge_expired")
+        showToast("通行密钥验证已超时或失效，请重新发起验证。");
+      else if (e.code === "invalid_enrollment_code")
+        showToast("邀请码无效或已过期，或恢复密钥已失效。请检查是否填写了最新的完整密钥。");
+      else if (e.code === "enrollment_username")
+        showToast("用户名与代码对应的账号不符。首次注册请填写管理员指定的用户名，恢复账号时可以留空。");
+      else if (e.status === 503 && stage !== "finish")
+        showToast("验证服务暂不可用，请稍后重试。");
       else if (stage === "password") {
-        msg.textContent =
-          e.status === 403
+        showToast(e.status === 403
             ? "身份验证未通过。请检查用户名、密码、邀请码或安全验证后重试。"
             : e.status === 400
               ? "输入无效或密码不符合要求。"
-              : "服务端未确认结果，请刷新后检查。";
+              : "服务端未确认结果，请刷新后检查。");
+      } else if (stage === "recovery") {
+        showToast("恢复密钥生成未确认。如未获得新密钥，请重新生成并保存最新密钥。");
       } else if (stage === "device") {
         const hints = {
           NotAllowedError:
@@ -168,25 +277,23 @@ for (const b of controls)
           AbortError: "设备验证已中断，请关闭其他验证窗口。",
           InvalidStateError: "该设备可能已有通行密钥，请先尝试登录。",
           NotSupportedError: "当前设备不支持所需的通行密钥。",
-          SecurityError: "请直接在浏览器中打开认证中心并核对域名。",
+          SecurityError: "请直接在浏览器中打开1017K 统一通行证并核对域名。",
         };
-        msg.textContent =
-          (hints[e.name] || "浏览器未能完成通行密钥操作。") +
+        showToast((hints[e.name] || "浏览器未能完成通行密钥操作。") +
           (enroll
             ? "本次未提交注册。可切换保存位置，或直接在手机浏览器打开本页注册。"
             : "首次使用请填写邀请码并选择创建通行密钥。") +
           "（" +
           e.name +
-          "）";
+          "）");
       } else if (stage === "finish") {
-        msg.textContent =
-          "服务端未确认结果，请刷新后先尝试登录。若验证已超时，请重新发起。" +
-          (e.status ? " HTTP " + e.status : " 请检查网络。");
+        showToast("服务端未确认结果，请刷新后先尝试登录。若验证已超时，请重新发起。" +
+          (e.status ? " HTTP " + e.status : " 请检查网络。"));
       } else if (e.status === 403 || e.status === 400) {
-        msg.textContent = enroll
-          ? "邀请码或恢复码无效，或安全验证已过期。请检查输入后重试。"
-          : "页面或身份验证已过期，请刷新后重新验证。";
-      } else msg.textContent = "未能开始验证，请检查网络后重试。";
+        showToast(enroll
+          ? "邀请码或恢复密钥无效，请检查输入后重试。"
+          : "无法开始身份验证，请检查登录状态后重试。");
+      } else showToast("未能开始验证，请检查网络后重试。");
     } finally {
       if (!complete) {
         resetTurnstile();
@@ -206,10 +313,34 @@ for (const form of document.querySelectorAll("form:not([data-password-login])"))
     e.preventDefault();
     const button = form.querySelector("button");
     button.disabled = true;
+    showToast("正在处理…", "progress");
+    const data = new FormData(form);
+    const avatar = form.hasAttribute("data-avatar");
     try {
+      const file = data.get("avatar");
+      if (avatar) {
+        if (!file || !["image/png", "image/jpeg", "image/webp"].includes(file.type))
+          throw Object.assign(new Error(), { status: 415 });
+        if (file.size > 2 * 1024 * 1024)
+          throw Object.assign(new Error(), { status: 413 });
+        if (typeof createImageBitmap === "function") {
+          try {
+            const bitmap = await createImageBitmap(file);
+            bitmap.close();
+          } catch {
+            throw Object.assign(new Error(), { status: 415 });
+          }
+        }
+      }
       const r = await fetch(form.getAttribute("action"), {
         method: "POST",
-        body: new URLSearchParams(new FormData(form)),
+        body: avatar ? file : new URLSearchParams(data),
+        ...(avatar ? {
+          headers: { "Content-Type": file.type, "X-CSRF-Token": data.get("csrf") },
+        } : {}),
+        credentials: "same-origin",
+        referrerPolicy: "origin",
+        cache: "no-store",
         redirect: "error",
       });
       if (!r.ok) throw Object.assign(new Error(), { status: r.status });
@@ -233,6 +364,7 @@ for (const form of document.querySelectorAll("form:not([data-password-login])"))
         const link = document.createElement("a");
         link.href = "/account/admin";
         link.textContent = "已保存，返回服务管理";
+        dismissToast();
         section.replaceChildren(heading, note, label, link);
         input.focus();
         window.addEventListener(
@@ -244,12 +376,33 @@ for (const form of document.querySelectorAll("form:not([data-password-login])"))
         );
         return;
       }
-      location.replace(result.next);
+      const next = new URL(result.next, location.href);
+      if (
+        next.origin === location.origin &&
+        next.pathname === location.pathname &&
+        next.search === location.search
+      ) {
+        history.replaceState(null, "", next.href);
+        location.reload();
+      } else location.replace(next.href);
     } catch (error) {
-      $("output").textContent =
-        form.hasAttribute("data-admin") && error.status === 409
+      showToast(
+        avatar && error.status === 413
+          ? "头像不能超过 2 MB。"
+          : avatar && error.status === 415
+            ? "请选择有效的 PNG、JPG 或 WebP 图片。"
+            : form.hasAttribute("data-admin") && error.status === 409
           ? "用户名、应用标识、服务地址或回调已登记，原记录未覆盖。"
-          : "操作未确认，请刷新后检查。";
+          : "操作未确认，请刷新后检查。");
       button.disabled = false;
     }
   };
+for (const img of document.querySelectorAll(".avatar img")) {
+  const show = () => { img.hidden = !img.naturalWidth; };
+  img.addEventListener("load", show);
+  img.addEventListener("error", show);
+  if (img.complete) show();
+}
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) location.reload();
+});

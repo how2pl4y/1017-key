@@ -3,6 +3,9 @@ import {
   layout,
   accountHead,
   loginPanel,
+  portrait,
+  icon,
+  recoveryPanel,
   escapeHtml as esc,
 } from "./layout.js";
 import {
@@ -24,6 +27,7 @@ import {
   limit,
 } from "./common.js";
 import script from "./browser.txt";
+import recoveryPdfScript from "./recovery-pdf.txt";
 import {
   createPassword,
   verifyPassword,
@@ -32,10 +36,19 @@ import {
 } from "./password.js";
 import { localTurnstileOff, verifyTurnstile } from "./turnstile.js";
 import { adminPage, adminMutation } from "./management.js";
+import { enrollmentKey, generateRecoveryKey } from "./recovery.js";
+import {
+  avatarVersion,
+  readAvatar,
+  writeAvatar,
+  removeAvatar,
+} from "./avatar.js";
 const K = "__Host-1017k",
   C = "__Host-c",
   ck = (k, v = "", age = 0) =>
     k + "=" + v + "; Secure; HttpOnly; Path=/; SameSite=Lax; Max-Age=" + age;
+const ticketValid = (source) =>
+  source === "recovery" ? "i.generated_at>0" : "i.exp>unixepoch()";
 export default {
   async scheduled(_, env) {
     for (const table of [
@@ -44,7 +57,6 @@ export default {
       "exits",
       "challenges",
       "invites",
-      "recovery",
       "masters",
       "audit",
       "limits",
@@ -64,14 +76,17 @@ export default {
         "Referrer-Policy": "no-referrer",
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy":
-          "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; style-src 'self'; connect-src 'self'; script-src 'self'" +
+          "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; script-src 'self'" +
           (turn
             ? " https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com"
             : ""),
       });
-    function page(body, status = 200, view = "result") {
+    function page(body, status = 200, view = "result", logout = "") {
       headers.set("Content-Type", "text/html;charset=utf-8");
-      return new Response(layout(body, status, view), { headers, status });
+      return new Response(layout(body, status, view, logout), {
+        headers,
+        status,
+      });
     }
     function go(url) {
       if (r.method === "POST") return json({ next: url });
@@ -105,7 +120,7 @@ export default {
       }
       if (p === "/key.js") {
         headers.set("Content-Type", "text/javascript;charset=utf-8");
-        return new Response(script, { headers });
+        return new Response(script + "\n" + recoveryPdfScript, { headers });
       }
       const ip = r.headers.get("cf-connecting-ip") || "local";
       await limit(db, ip);
@@ -125,10 +140,10 @@ export default {
         );
       let seed = cookie(C);
       if (!seed) {
-        need(!post, "forbidden");
+        need(!post, "csrf_expired");
         seed = rand();
-        headers.append("Set-Cookie", ck(C, seed, 3600));
       }
+      if (!post) headers.append("Set-Cookie", ck(C, seed, 3600));
       const browser = await hash(seed),
         csrf = await hash(seed + master),
         hidden = '<input type=hidden name=csrf value="' + csrf + '">',
@@ -143,14 +158,29 @@ export default {
           "</button></form>",
         button = (action, label) =>
           '<button data-action="' + action + '">' + label + "</button>";
+      if (p === "/account/avatar") {
+        need(me, "forbidden");
+        need(Q.size === 0);
+        if (post) {
+          need(r.headers.get("origin") === origin, "forbidden");
+          need(r.headers.get("x-csrf-token") === csrf, "csrf_expired");
+          await writeAvatar(env.AVATARS, me.uid, r);
+          return go("/account/profile");
+        }
+        const image = await readAvatar(env.AVATARS, me.uid);
+        if (!image) return new Response(null, { headers, status: 404 });
+        headers.set("Content-Type", image.type);
+        return new Response(image.bytes, { headers });
+      }
       let body = {};
       if (post) {
         need(r.headers.get("origin") === origin, "forbidden");
         body =
-          r.headers.get("content-type") === "application/json"
+          r.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ===
+          "application/json"
             ? await r.json()
             : Object.fromEntries(await r.formData());
-        need(body.csrf === csrf, "forbidden");
+        need(body?.csrf === csrf, "csrf_expired");
       }
       const audit = (uid, event) =>
         q(
@@ -159,6 +189,12 @@ export default {
           event,
           t + 86400 * Number(env.AUDIT_DAYS),
         );
+      if (p === "/account/avatar/remove") {
+        need(post, "method");
+        need(me, "forbidden");
+        await removeAvatar(env.AVATARS, me.uid);
+        return go("/account/profile");
+      }
       async function start(
         uid,
         recent = true,
@@ -195,37 +231,65 @@ export default {
         headers.append("Set-Cookie", ck(K, raw, 2592000));
       }
       async function inviteTicket(code) {
-        need(valid(code), "forbidden");
-        const digest = await hash(code);
-        for (const source of ["invites", "recovery"]) {
-          const user = await one(
+        const normalized = need(enrollmentKey(code), "invalid_enrollment_code"),
+          source = normalized.source,
+          digest = await hash(normalized.code);
+        const user = need(
+          await one(
             "SELECT i.uid,u.username FROM " +
               source +
-              " i JOIN users u ON i.uid=u.id WHERE i.hash=? AND i.exp>unixepoch() AND u.enabled=1",
+              " i JOIN users u ON i.uid=u.id WHERE i.hash=? AND u.enabled=1 AND " +
+              ticketValid(source),
             digest,
-          );
-          if (user) return { ...user, source, digest };
-        }
-        need(false, "forbidden");
+          ),
+          "invalid_enrollment_code",
+        );
+        return { ...user, source, digest };
+      }
+      async function replacement(proof, ...params) {
+        const recovery = generateRecoveryKey(),
+          recoveryHash = await hash(recovery),
+          generatedAt = now();
+        // A missing proof or a hash collision aborts the entire batch.
+        return {
+          recovery,
+          generatedAt,
+          statements: [
+            q(
+              "INSERT INTO recovery(hash,uid,generated_at) VALUES(?,(" +
+                proof +
+                " AND NOT EXISTS(SELECT 1 FROM recovery WHERE hash=?)),?) ON CONFLICT(uid) DO UPDATE SET hash=excluded.hash,generated_at=excluded.generated_at",
+              recoveryHash,
+              ...params,
+              recoveryHash,
+              generatedAt,
+            ),
+          ],
+        };
       }
       async function enroll(uid, source, digest, credential) {
         need(["invites", "recovery"].includes(source));
-        const recovery = rand(),
-          recoveryHash = await hash(recovery);
-        // Claim the invitation and change credentials in the same D1 batch.
-        // The recovery.uid NOT NULL constraint rejects a missing or consumed ticket.
+        const { username } = need(
+          await one("SELECT username FROM users WHERE id=? AND enabled=1", uid),
+          "forbidden",
+        );
+        const {
+          recovery,
+          generatedAt,
+          statements: keyStatements,
+        } = await replacement(
+          "SELECT i.uid FROM " +
+            source +
+            " i JOIN users u ON u.id=i.uid WHERE i.hash=? AND i.uid=? AND u.enabled=1 AND " +
+            ticketValid(source),
+          digest,
+          uid,
+        );
+        // Claim the invitation or latest recovery key in the same transaction
+        // as revoking sessions and installing the new credential.
         const statements = [
-          q(
-            "INSERT INTO recovery(hash,uid,exp) VALUES(?,(SELECT i.uid FROM " +
-              source +
-              " i JOIN users u ON u.id=i.uid WHERE i.hash=? AND i.uid=? AND i.exp>unixepoch() AND u.enabled=1),?)",
-            recoveryHash,
-            digest,
-            uid,
-            t + 31536000,
-          ),
+          ...keyStatements,
           q("DELETE FROM masters WHERE uid=?", uid),
-          q("DELETE FROM recovery WHERE uid=? AND hash<>?", uid, recoveryHash),
           q("DELETE FROM invites WHERE uid=?", uid),
         ];
         if (source === "recovery")
@@ -241,10 +305,10 @@ export default {
               "NOT NULL constraint failed: recovery.uid",
             )
           )
-            need(false, "forbidden");
+            need(false, "invalid_enrollment_code");
           throw error;
         }
-        return json({ recovery });
+        return json({ recovery, username, generatedAt });
       }
       async function passwordIdentity(username, password) {
         need(validUsername(username), "invalid_credentials");
@@ -282,6 +346,31 @@ export default {
           action,
           r.headers.get("cf-connecting-ip"),
         );
+      const requireRecent = () =>
+        need(me && me.recent > t - 300, "reauth_required");
+      if (p === "/account/recovery") {
+        need(post, "method");
+        requireRecent();
+        await checkTurnstile("security");
+        const { recovery, generatedAt, statements } = await replacement(
+          "SELECT m.uid FROM masters m JOIN users u ON u.id=m.uid WHERE m.hash=? AND m.uid=? AND m.exp>unixepoch() AND m.recent>unixepoch()-300 AND u.enabled=1",
+          master,
+          me.uid,
+        );
+        try {
+          await db.batch([...statements, audit(me.uid, "recovery.rotate")]);
+        } catch (error) {
+          if (
+            String(error.message).includes(
+              "NOT NULL constraint failed: recovery.uid",
+            )
+          )
+            need(false, "reauth_required");
+          throw error;
+        }
+        return json({ recovery, username: me.username, generatedAt });
+      }
+      const logoutForm = form("/account/logout", "退出登录");
       const newPasswordFields =
         '<label>新密码<input name="new-password" type="password" autocomplete="new-password" minlength="6" maxlength="36" placeholder="6–18 个字符"></label>' +
         '<label>确认密码<input name="confirm-password" type="password" autocomplete="new-password" minlength="6" maxlength="36"></label>';
@@ -431,6 +520,21 @@ export default {
         headers.append("Set-Cookie", ck(K));
         await audit(me.uid, "logout").run();
       }
+      if (p === "/account/logout") {
+        need(post, "method");
+        if (me)
+          await db.batch([
+            q(
+              "INSERT INTO audit(uid,event,exp) SELECT uid,'logout',? FROM masters WHERE hash=? AND uid=?",
+              t + 86400 * Number(env.AUDIT_DAYS),
+              master,
+              me.uid,
+            ),
+            q("DELETE FROM masters WHERE hash=? AND uid=?", master, me.uid),
+          ]);
+        headers.append("Set-Cookie", ck(K));
+        return go("/account");
+      }
       if (p === "/logout") {
         need(Q.size === 1);
         const { h, scope } = await exit(Q.get("t"));
@@ -476,6 +580,7 @@ export default {
             "password-all",
           ].includes(action),
         );
+        if (action === "password-change") requireRecent();
         await checkTurnstile(
           action === "password-change"
             ? "security"
@@ -503,8 +608,11 @@ export default {
         if (action === "password-register") {
           const ticket = await inviteTicket(body.invite);
           need(
-            validUsername(body.username) && body.username === ticket.username,
-            "forbidden",
+            (ticket.source === "recovery" &&
+              (body.username === undefined || body.username === "")) ||
+              (validUsername(body.username) &&
+                body.username === ticket.username),
+            "enrollment_username",
           );
           const verifier = await createPassword(
             body.password,
@@ -521,7 +629,6 @@ export default {
             ),
           );
         }
-        need(me && me.recent > t - 300, "forbidden");
         const verifier = await createPassword(
           body.password,
           env.PASSWORD_PEPPER,
@@ -551,6 +658,7 @@ export default {
       if (p === "/begin" && post) {
         const action = body.action;
         need(["login", "register", "add", "all"].includes(action));
+        if (action === "add") requireRecent();
         await checkTurnstile(
           action === "add" ? "security" : action === "all" ? "logout" : "auth",
         );
@@ -559,7 +667,6 @@ export default {
           ({ uid, source, digest } = await inviteTicket(body.invite));
         }
         if (action === "add") {
-          need(me && me.recent > t - 300, "forbidden");
           uid = me.uid;
         }
         if (action === "all") {
@@ -577,11 +684,11 @@ export default {
             );
         const options = create
           ? await generateRegistrationOptions({
-              rpName: "1017Key",
+              rpName: "1017K 统一通行证",
               rpID,
               userID: bytes(uid),
               userName: owner.username,
-              userDisplayName: owner.username,
+              userDisplayName: "@" + owner.username,
               timeout: 110000,
               supportedAlgorithmIDs: [-7, -257, -8],
               authenticatorSelection: {
@@ -620,6 +727,7 @@ export default {
               await hash(challenge),
               t,
             ),
+            "challenge_expired",
           ).data,
         );
         need(a.csrf === csrf && a.action, "forbidden");
@@ -643,9 +751,10 @@ export default {
             c.counter,
           );
           if (a.action === "add") {
-            need(me?.uid === uid && me.recent > t - 300);
+            need(me?.uid === uid, "forbidden");
+            requireRecent();
             await start(uid, true, [insert]);
-            return json({});
+            return json({ next: "/account/security" });
           }
           return await enroll(uid, a.source, a.digest, insert);
         }
@@ -691,7 +800,10 @@ export default {
         await start(key.uid);
         return json({});
       }
-      if (p === "/login") return login("/account");
+      if (p === "/login")
+        return login(
+          Q.get("next") === "security" ? "/account/security" : "/account",
+        );
       if (p === "/account/admin") {
         if (!me && !post) return login(p);
         need(me?.administrator, "forbidden");
@@ -703,13 +815,21 @@ export default {
           return go(p);
         }
         return page(
-          accountHead(p, esc(me.username), true) +
+          accountHead(
+            p,
+            me.username,
+            true,
+            !!(await avatarVersion(env.AVATARS, me.uid)),
+          ) +
             (await adminPage(db, hidden)) +
             "</section>",
           200,
           "account",
+          logoutForm,
         );
       }
+      if (p === "/account/devices" && !post)
+        return go("/account/security#devices");
       if (
         p === "/" ||
         [
@@ -723,13 +843,14 @@ export default {
         if (!me) return login(p);
         const uid = me.uid;
         if (post) {
-          if (body.device)
+          if (body.device) {
             await run(
               "DELETE FROM masters WHERE uid=? AND device=?",
               uid,
               body.device,
             );
-          else if (body.app)
+            return go("/account/security#devices");
+          } else if (body.app)
             await run(
               "DELETE FROM sessions WHERE app=? AND master IN (SELECT hash FROM masters WHERE uid=?)",
               body.app,
@@ -752,9 +873,10 @@ export default {
               );
             else need(false);
           }
-          return go(p);
+          return go(p === "/account/devices" ? "/account/security#devices" : p);
         }
-        let content = accountHead(p, esc(me.username), !!me.administrator);
+        const avatar = !!(await avatarVersion(env.AVATARS, uid));
+        let content = accountHead(p, me.username, !!me.administrator, avatar);
         const list = async (query) => (await q(query, uid).all()).results;
         const row = (title, note, key, value, label) =>
           form(
@@ -774,8 +896,10 @@ export default {
           content +=
             hidden +
             widget("security") +
-            '<p>修改登录方式前，需要在 5 分钟内完成身份验证。</p><a href="/login">重新验证</a>' +
-            "<h2>用户名密码</h2><p>" +
+            '<div class="verification-card">' +
+            icon("security") +
+            '<div><b>身份验证</b><small>修改登录方式前，需要在 5 分钟内完成身份验证。</small></div><a href="/login?next=security">重新验证</a></div>' +
+            '<h2>用户名密码</h2><div class="settings-group"><p>' +
             (me.hasPassword ? "已设置密码。" : "尚未设置密码。") +
             " 设置新密码后将退出其他设备。</p>" +
             newPasswordFields +
@@ -783,7 +907,7 @@ export default {
               "password-change",
               me.hasPassword ? "更新密码" : "设置密码",
             ) +
-            "<h2>通行密钥</h2>" +
+            '</div><h2>通行密钥</h2><div class="settings-group">' +
             button("add", "添加通行密钥");
           const keys = await list("SELECT id FROM keys WHERE uid=?");
           for (const k of keys)
@@ -791,9 +915,27 @@ export default {
               keys.length === 1 && !me.hasPassword
                 ? "<p>已登记 1 个通行密钥。添加新密钥后才能移除当前密钥。</p>"
                 : row("通行密钥", k.id.slice(0, 8), "key", k.id, "移除");
-        } else if (p.endsWith("devices")) {
+          const generated = await one(
+            "SELECT generated_at FROM recovery WHERE uid=? AND generated_at>0",
+            uid,
+          );
+          const generatedTime =
+            generated && new Date(generated.generated_at * 1000).toISOString();
           content +=
-            "<p>注销后，该设备上的应用会在下一次校验时要求重新登录。</p>";
+            '</div><h2>恢复密钥</h2><div class="settings-group"><dl><dt>上一次生成时间</dt><dd>' +
+            (generatedTime
+              ? '<time datetime="' +
+                generatedTime +
+                '">' +
+                generatedTime.slice(0, 19).replace("T", " ") +
+                " UTC</time>"
+              : "尚未生成") +
+            "</dd></dl><p>恢复密钥无有效期限，每个账号仅最新生成的一把密钥有效。请妥善离线保存。</p>" +
+            button("recovery-generate", "生成新的恢复密钥") +
+            "</div>" +
+            recoveryPanel("/account/security");
+          content +=
+            '<h2 id="devices">设备管理</h2><p>注销后，该设备上的应用会在下一次校验时要求重新登录。</p><div class="settings-group device-list">';
           for (const d of await list(
             "SELECT device,exp,hash FROM masters WHERE uid=? AND exp>unixepoch() ORDER BY exp DESC",
           ))
@@ -809,6 +951,7 @@ export default {
               d.device,
               "注销设备",
             );
+          content += "</div>";
         } else if (p.endsWith("apps")) {
           const apps = await list(
             "SELECT app,role,name FROM grants JOIN apps ON apps.id=app WHERE uid=? ORDER BY name",
@@ -819,6 +962,7 @@ export default {
               ? "退出应用会结束该应用在所有设备上的会话，保留访问权限。"
               : "暂无已授权应用。") +
             "</p>";
+          if (apps.length) content += '<div class="settings-group app-list">';
           for (const a of apps)
             content += row(
               a.name,
@@ -827,37 +971,68 @@ export default {
               a.app,
               "退出应用",
             );
+          if (apps.length) content += "</div>";
         } else
           content +=
-            "<dl><dt>用户名</dt><dd>" +
+            '<div class="settings-group profile-card"><div class="profile-summary">' +
+            portrait(me.username, avatar) +
+            "<dl><dt>用户名</dt><dd>@" +
             esc(me.username) +
-            "</dd><dt>用户 ID</dt><dd>" +
-            esc(uid) +
-            '</dd></dl><a href="/account/security">管理登录方式 →</a>';
-        return page(content + "</section>", 200, "account");
+            "</dd></dl></div>" +
+            '<form data-avatar method="post" action="/account/avatar" enctype="multipart/form-data">' +
+            hidden +
+            '<label>头像<input name="avatar" type="file" accept="image/png,image/jpeg,image/webp" required aria-describedby="avatar-help"><small id="avatar-help">支持 PNG、JPG、WebP，最大 2 MB。</small></label>' +
+            '<button type="submit">上传头像</button></form>' +
+            (avatar ? form("/account/avatar/remove", "删除头像") : "") +
+            "</div>" +
+            '<a class="profile-security" href="/account/security">管理登录方式 →</a>';
+        return page(content + "</section>", 200, "account", logoutForm);
       }
       return page("页面不存在", 404);
     } catch (e) {
       const code = e instanceof Failure ? e.message : "unavailable";
+      const status =
+        {
+          invalid_request: 400,
+          challenge_expired: 400,
+          forbidden: 403,
+          csrf_expired: 403,
+          reauth_required: 403,
+          invalid_enrollment_code: 403,
+          enrollment_username: 403,
+          turnstile_invalid: 403,
+          turnstile_expired: 403,
+          turnstile_mismatch: 403,
+          invalid_credentials: 403,
+          invalid_password: 400,
+          avatar_type: 415,
+          avatar_size: 413,
+          conflict: 409,
+          rate_limited: 429,
+          method: 405,
+        }[code] || 503;
+      if (
+        r.method === "POST" &&
+        ["/begin", "/finish", "/password", "/account/recovery"].includes(
+          new URL(r.url).pathname,
+        )
+      )
+        return Response.json({ error: code }, { headers, status });
       return page(
         {
           invalid_request: "请求无效或已过期",
           forbidden: "拒绝访问",
+          csrf_expired: "页面已失效，请刷新后重试",
+          reauth_required: "请重新验证身份",
           invalid_credentials: "用户名或密码无效",
           invalid_password: "密码应为 6–18 个字符且两次输入一致",
+          avatar_type: "请选择 PNG、JPG 或 WebP 图片",
+          avatar_size: "头像不能超过 2 MB",
           conflict:
             "用户名、应用标识、服务地址或回调已登记，请返回管理页检查。",
           rate_limited: "请求过多，请稍后再试",
         }[code] || "服务暂不可用",
-        {
-          invalid_request: 400,
-          forbidden: 403,
-          invalid_credentials: 403,
-          invalid_password: 400,
-          conflict: 409,
-          rate_limited: 429,
-          method: 405,
-        }[code] || 503,
+        status,
       );
     }
   },

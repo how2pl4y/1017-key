@@ -11,6 +11,7 @@ const username = "测试用户";
 const firstPassword = "Flow42";
 const secondPassword = "Cloud-forest-2026!";
 const restoredPassword = "MoonRiver!2026";
+const recoveryPattern = /^[A-HJ-NP-Z2-9]{5}(?:-[A-HJ-NP-Z2-9]{5}){4}$/;
 
 // With the network deliberately disabled, exercise the production widget
 // lifecycle using a browser mock and the Worker's Siteverify fetch mock.
@@ -30,7 +31,8 @@ async function open() {
           "    return 'test-widget';",
           "  },",
           "  getResponse() { return window.__token; },",
-          "  reset() { window.__token = window.__action + '.' + crypto.randomUUID(); }",
+          "  isExpired() { return window.__expired === true; },",
+          "  reset() { window.__expired = false; window.__token = window.__action + '.' + crypto.randomUUID(); }",
           "};",
           "window.on1017TurnstileReady();",
         ].join("\n"),
@@ -49,10 +51,8 @@ async function register(page, code, password, user = username) {
   await page.locator("[name=confirm-password]").fill(password);
   await page.locator("[data-action=password-register]").click();
   await page.locator("#continue:visible").waitFor();
-  const recovery = (await page.locator("output").textContent())
-    .split("：")
-    .at(-1);
-  assert.match(recovery, /^[\w-]{43}$/);
+  const recovery = await page.locator("#recovery-code").inputValue();
+  assert.match(recovery, recoveryPattern);
   await page.locator("#continue").click();
   await page.waitForURL(deep);
   return recovery;
@@ -124,16 +124,76 @@ try {
     );
   }
   assert.equal(
+    await post(page, {
+      ...registration,
+      username: "",
+      turnstile: "auth.registration-needs-username",
+    }),
+    403,
+  );
+  assert.equal(
     (await l.db.prepare("SELECT count(*) n FROM invites").first()).n,
     1,
   );
-  const recovery = await register(page, l.invite, firstPassword);
+  const initialRecovery = await register(page, l.invite, firstPassword);
   assert.equal(await api(page), 200);
   const verifier = (
     await l.db.prepare("SELECT verifier FROM passwords").first()
   ).verifier;
   assert.match(verifier, /^pbkdf2-sha256-5000-hmac-v1\$/);
   assert(!verifier.includes(firstPassword));
+
+  const keySecurity = key + "/account/security";
+  await page.goto(keySecurity);
+  await page.waitForFunction(() => !!window.__token);
+  await page.getByRole("button", { name: "生成新的恢复密钥" }).click();
+  await page.locator("#recovery-code:visible").waitFor();
+  const manuallyRotated = await page.locator("#recovery-code").inputValue();
+  assert.match(manuallyRotated, recoveryPattern);
+  assert.notEqual(manuallyRotated, initialRecovery);
+  await page.locator("#continue").click();
+  await page.waitForURL(keySecurity);
+  await page.waitForFunction(() => !!window.__token);
+  const rotations = await page.evaluate(async () =>
+    Promise.all(
+      ["security.rotate-a", "security.rotate-b"].map(async (turnstile) => {
+        const response = await fetch("/account/recovery", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            csrf: document.querySelector("[name=csrf]").value,
+            turnstile,
+          }),
+        });
+        return {
+          status: response.status,
+          key: (await response.json()).recovery,
+        };
+      }),
+    ),
+  );
+  assert(
+    rotations.every(
+      (result) => result.status === 200 && recoveryPattern.test(result.key),
+    ),
+  );
+  const activeKeys = (
+    await l.db.prepare("SELECT hash,generated_at FROM recovery").all()
+  ).results;
+  assert.equal(activeKeys.length, 1);
+  assert(activeKeys[0].generated_at > 0);
+  const rotatedDigests = await Promise.all(
+    rotations.map((result) => hash(result.key)),
+  );
+  assert(rotatedDigests.includes(activeKeys[0].hash));
+  const recovery = rotations[rotatedDigests.indexOf(activeKeys[0].hash)].key;
+  const obsolete = rotations.find((result) => result.key !== recovery).key;
+  assert.notEqual(await hash(initialRecovery), activeKeys[0].hash);
+  assert.notEqual(await hash(manuallyRotated), activeKeys[0].hash);
+  console.log(
+    "PASS manual and concurrent recovery key rotation, only latest is valid",
+  );
+
   await page.goto(key + "/account/admin");
   await page.getByRole("heading", { name: "服务管理" }).waitFor();
   const inviteForm = page
@@ -158,7 +218,7 @@ try {
     .fill("普通用户");
   await service.locator("[name=role]").fill("reader");
   await service.getByRole("button", { name: "授予或更新权限" }).click();
-  await service.getByText("普通用户", { exact: true }).waitFor();
+  await service.getByText("@普通用户", { exact: true }).waitFor();
   const { page: member } = await open();
   await member.goto(deep);
   await member.waitForFunction(() => !!window.__token);
@@ -190,6 +250,22 @@ try {
   console.log(
     "PASS Turnstile missing, invalid, wrong hostname/action, replay, password login and retry",
   );
+
+  await page.goto(key + "/account/security#devices");
+  assert.equal(await page.locator("input[name=device]").count(), 2);
+  const otherDevice = page
+    .locator("form")
+    .filter({ hasText: /设备 [A-Za-z0-9_-]{6}/ });
+  await otherDevice.getByRole("button", { name: "注销设备" }).click();
+  await page.waitForFunction(
+    () =>
+      location.hash === "#devices" &&
+      document.querySelectorAll("input[name=device]").length === 1,
+  );
+  assert.equal(await api(other), 401);
+  assert.equal(await api(page), 200);
+  await login(other, firstPassword);
+  console.log("PASS device revocation from security settings");
 
   await other.goto(key + "/account/security");
   await other.waitForFunction(() => !!window.__token);
@@ -245,7 +321,30 @@ try {
 
   await page.goto(deep);
   await page.waitForFunction(() => !!window.__token);
-  await register(page, recovery, restoredPassword);
+  assert.equal(
+    await post(page, {
+      ...registration,
+      invite: obsolete,
+      turnstile: "auth.obsolete-recovery",
+    }),
+    403,
+  );
+  assert.equal(
+    await post(page, {
+      ...registration,
+      invite: recovery,
+      username: "另一个用户",
+      turnstile: "auth.wrong-recovery-username",
+    }),
+    403,
+  );
+  const replacementRecovery = await register(
+    page,
+    recovery,
+    restoredPassword,
+    "",
+  );
+  assert.notEqual(replacementRecovery, recovery);
   assert.equal(await api(page), 200);
   assert.equal(
     await l.db
@@ -254,10 +353,263 @@ try {
       .first(),
     null,
   );
+  assert(
+    await l.db
+      .prepare("SELECT uid FROM recovery WHERE hash=? AND generated_at>0")
+      .bind(await hash(replacementRecovery))
+      .first(),
+  );
+  const { page: replay } = await open();
+  await replay.goto(deep);
+  await replay.waitForFunction(() => !!window.__token);
+  await replay.locator("[name=invite]").fill(recovery);
+  await replay.locator("summary").filter({ hasText: "设置密码" }).click();
+  await replay.locator("[name=new-password]").fill(restoredPassword);
+  await replay.locator("[name=confirm-password]").fill(restoredPassword);
+  await replay.locator("[data-action=password-register]").click();
+  await replay
+    .locator("output")
+    .filter({ hasText: "恢复密钥已失效" })
+    .waitFor();
   await login(other, secondPassword, false);
   await login(other, restoredPassword);
   assert.equal(await api(other), 200);
   console.log("PASS one-time password recovery");
+
+  await l.db.prepare("DELETE FROM limits").run();
+  const cdp = await other.context().newCDPSession(other);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  const security = key + "/account/security";
+  await other.goto(security);
+  await other.waitForFunction(() => !!window.__token);
+  const masterCookie = (await other.context().cookies(key)).find(
+    (cookie) => cookie.name === "__Host-1017k",
+  );
+  await l.db
+    .prepare("UPDATE masters SET recent=unixepoch()-301 WHERE hash=?")
+    .bind(await hash(masterCookie.value))
+    .run();
+  const add = other.locator("[data-action=add]");
+  await add.click();
+  await other
+    .locator("output")
+    .filter({ hasText: "请点击“重新验证”" })
+    .waitFor();
+  await other.getByRole("link", { name: "重新验证" }).click();
+  await other.waitForFunction(() => !!window.__token);
+  await other.locator("[name=username]").fill(username);
+  await other.locator("[name=password]").fill(restoredPassword);
+  await other.locator("[data-action=password-login]").click();
+  await other.waitForURL(security);
+  await other.waitForFunction(() => !!window.__token);
+
+  const expiredToken = await other.evaluate(() => {
+    window.__expired = true;
+    return window.__token;
+  });
+  await add.click();
+  await other.locator("output").filter({ hasText: "安全验证已失效" }).waitFor();
+  await other.waitForFunction(
+    (token) => window.__token !== token,
+    expiredToken,
+  );
+  await other.evaluate(() => {
+    window.__token = "security.expired";
+  });
+  await add.click();
+  await other.locator("output").filter({ hasText: "失效或已使用" }).waitFor();
+  await other.waitForFunction(() => window.__token !== "security.expired");
+  await other.evaluate(() => {
+    window.__token = "security.wrong-host";
+  });
+  await add.click();
+  await other
+    .locator("output")
+    .filter({ hasText: "与当前页面不匹配" })
+    .waitFor();
+  await other.waitForFunction(() => window.__token !== "security.wrong-host");
+  const began = other.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/begin" && r.status() === 200,
+  );
+  const finished = other.waitForResponse(
+    (r) => new URL(r.url()).pathname === "/finish" && r.status() === 200,
+  );
+  await add.click();
+  assert.equal(
+    (await (await began).json()).options.rp.name,
+    "1017K 统一通行证",
+  );
+  await finished;
+  await other.getByRole("button", { name: "移除", exact: true }).waitFor();
+  console.log(
+    "PASS fresh verification after expiry and successful passkey enrollment with Turnstile",
+  );
+
+  await other.goto(pan + "/files");
+  await other.goto(chat + "/files");
+  await other.goto(key + "/account/profile");
+  const profileId = (
+    await l.db
+      .prepare("SELECT id FROM users WHERE username=?")
+      .bind(username)
+      .first()
+  ).id;
+  assert.equal(await other.title(), "1017K 统一通行证");
+  assert(!(await other.locator("main").textContent()).includes(profileId));
+  assert(!(await other.locator("main").textContent()).includes("用户 ID"));
+  assert.equal(
+    await other.evaluate(async () => (await fetch("/account/logout")).status),
+    405,
+  );
+  assert.equal(
+    await other.evaluate(
+      async () =>
+        (
+          await fetch("/account/logout", {
+            method: "POST",
+            body: new URLSearchParams({ csrf: "invalid" }),
+          })
+        ).status,
+    ),
+    403,
+  );
+  await other.getByRole("button", { name: "退出登录", exact: true }).click();
+  await other.getByRole("heading", { name: "登录 1017K 统一通行证" }).waitFor();
+  assert(
+    !(await other.context().cookies(key)).some(
+      (c) => c.name === "__Host-1017k",
+    ),
+  );
+  assert.equal(await api(other), 401);
+  assert.equal((await other.goto(chat + "/auth/me")).status(), 401);
+  assert.equal(await api(page), 200);
+
+  await other.goto(deep);
+  await other.waitForFunction(() => !!window.__token);
+  await other.locator("[data-action=login]").click();
+  await other.waitForURL(deep);
+  assert.equal(await api(other), 200);
+  console.log(
+    "PASS account logout revokes this browser only and fresh passkey login",
+  );
+
+  await l.db.prepare("DELETE FROM limits").run();
+  await other.goto(key + "/login");
+  await other.waitForFunction(() => !!window.__token);
+  await other.locator("[name=invite]").fill(replacementRecovery);
+  await other.locator("[data-action=register]").click();
+  await other.locator("#recovery-code:visible").waitFor();
+  const finalRecovery = await other.locator("#recovery-code").inputValue();
+  assert.match(finalRecovery, recoveryPattern);
+  assert.notEqual(finalRecovery, replacementRecovery);
+  await other.locator("#continue").click();
+  await other.waitForURL(key + "/account");
+  assert.equal(
+    (
+      await l.db
+        .prepare(
+          "SELECT count(*) n FROM passwords p JOIN users u ON u.id=p.uid WHERE u.username=?",
+        )
+        .bind(username)
+        .first()
+    ).n,
+    0,
+  );
+  assert.equal(await api(page), 401);
+  console.log(
+    "PASS rotated recovery code replaces password with passkey on an existing device",
+  );
+
+  const memberUid = (
+    await l.db.prepare("SELECT id FROM users WHERE username='普通用户'").first()
+  ).id;
+  await member.goto(key + "/account/security");
+  await member.waitForFunction(() => !!window.__token);
+  await member.getByRole("button", { name: "生成新的恢复密钥" }).click();
+  await member.locator("#recovery-code:visible").waitFor();
+  const latestMemberKey = await member.locator("#recovery-code").inputValue();
+  assert.match(latestMemberKey, recoveryPattern);
+  assert.equal(
+    (
+      await l.db
+        .prepare("SELECT generated_at FROM recovery WHERE uid=?")
+        .bind(memberUid)
+        .first()
+    ).generated_at * 1000,
+    Date.parse(
+      await member.locator("#recovery-created").getAttribute("datetime"),
+    ),
+  );
+  assert.equal(
+    (
+      await l.db
+        .prepare("SELECT count(*) n FROM recovery WHERE uid=?")
+        .bind(memberUid)
+        .first()
+    ).n,
+    1,
+  );
+  console.log("PASS recovery key records generation time");
+
+  const contenders = await Promise.all([open(), open()]);
+  await Promise.all(
+    contenders.map(async ({ page }) => {
+      await page.goto(key + "/login");
+      await page.waitForFunction(() => !!window.__token);
+    }),
+  );
+  const attempts = await Promise.all(
+    contenders.map(({ page }, index) =>
+      page.evaluate(
+        async ({ key, password }) => {
+          const response = await fetch("/password", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              action: "password-register",
+              username: "",
+              password,
+              confirm: password,
+              invite: key,
+              csrf: document.querySelector("[name=csrf]").value,
+              turnstile: window.__token,
+            }),
+          });
+          return {
+            status: response.status,
+            key: (await response.json()).recovery,
+          };
+        },
+        { key: latestMemberKey, password: "RacePassword" + index },
+      ),
+    ),
+  );
+  assert.deepEqual(
+    attempts.map((attempt) => attempt.status).sort(),
+    [200, 403],
+  );
+  const winner = attempts.find((attempt) => attempt.status === 200).key;
+  const memberKeys = (
+    await l.db
+      .prepare("SELECT hash,generated_at FROM recovery WHERE uid=?")
+      .bind(memberUid)
+      .all()
+  ).results;
+  assert.equal(memberKeys.length, 1);
+  assert.equal(memberKeys[0].hash, await hash(winner));
+  assert(memberKeys[0].generated_at > 0);
+  console.log("PASS simultaneous recovery attempts consume one key only once");
+
   await l.db.prepare("DELETE FROM limits").run();
   const { page: limited } = await open();
   await limited.goto(key + "/account");

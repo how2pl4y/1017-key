@@ -20,6 +20,12 @@
       "database_id": "REPLACE_ME"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "AVATARS",
+      "bucket_name": "1017-key"
+    }
+  ],
   "triggers": {
     "crons": [
       "17 * * * *"

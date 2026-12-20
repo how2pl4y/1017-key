@@ -35,6 +35,9 @@ if (checkOnly)
   assert.equal(config.vars.AUTH_ORIGIN, "https://identity.example.test");
 assert.equal(config.vars.TURNSTILE, "on");
 assert.equal(config.d1_databases[0].database_id, databaseId);
+assert.deepEqual(config.r2_buckets, [
+  { binding: "AVATARS", bucket_name: "1017-key" },
+]);
 assert.deepEqual(config.routes, [
   { pattern: new URL(config.vars.AUTH_ORIGIN).hostname, custom_domain: true },
 ]);

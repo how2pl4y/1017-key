@@ -11,7 +11,7 @@ export async function verifyTurnstile(env, db, token, action, ip) {
   );
   need(
     typeof token === "string" && token.length > 0 && token.length <= 2048,
-    "forbidden",
+    "turnstile_invalid",
   );
   let result;
   try {
@@ -33,11 +33,31 @@ export async function verifyTurnstile(env, db, token, action, ip) {
   } catch {
     need(false, "unavailable");
   }
+  const errors = Array.isArray(result?.["error-codes"])
+    ? result["error-codes"]
+    : [];
+  if (result?.success !== true) {
+    if (
+      errors.some((code) =>
+        [
+          "missing-input-secret",
+          "invalid-input-secret",
+          "internal-error",
+        ].includes(code),
+      )
+    )
+      need(false, "unavailable");
+    need(
+      false,
+      errors.includes("timeout-or-duplicate")
+        ? "turnstile_expired"
+        : "turnstile_invalid",
+    );
+  }
   need(
-    result?.success === true &&
-      result.hostname === new URL(env.AUTH_ORIGIN).hostname &&
+    result.hostname === new URL(env.AUTH_ORIGIN).hostname &&
       result.action === action,
-    "forbidden",
+    "turnstile_mismatch",
   );
   // Claim each token in D1 once even if concurrent Siteverify calls succeed.
   const used = await sql(db)(
@@ -46,5 +66,5 @@ export async function verifyTurnstile(env, db, token, action, ip) {
     "",
     now() + 300,
   ).run();
-  need(used.meta.changes === 1, "forbidden");
+  need(used.meta.changes === 1, "turnstile_expired");
 }

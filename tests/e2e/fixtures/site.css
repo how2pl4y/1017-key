@@ -3,13 +3,13 @@
 }
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f2f8fd, #091a2a);
-  --card: light-dark(#fff, #10283c);
-  --fg: light-dark(#102e4b, #f2f8fd);
-  --sub: light-dark(#4a667d, #b2cce0);
-  --line: light-dark(#d2e3ef, #2c4a61);
-  --tint: light-dark(#e3f5ff, #123f5b);
-  --accent: light-dark(#0068a9, #75d8ff);
+  --bg: light-dark(#f2f2f7, #151517);
+  --card: light-dark(#fff, #232326);
+  --fg: light-dark(#1c1c1e, #f2f2f7);
+  --sub: light-dark(#66666e, #b1b1ba);
+  --line: light-dark(#e3e3ea, #3b3b40);
+  --tint: light-dark(#e7f1ff, #163c61);
+  --accent: light-dark(#005ebd, #78b8ff);
 }
 body {
   margin: 0;
@@ -28,9 +28,14 @@ header {
   display: flex;
   align-items: center;
   gap: 16px;
-  min-height: 76px;
-  border-bottom: 1px solid var(--line);
-  background: var(--card);
+  min-height: 72px;
+  margin: 14px auto 0;
+  padding: 9px 18px;
+  width: min(1120px, calc(100% - 24px));
+  border: 1px solid var(--line);
+  border-radius: 100px;
+  background: color-mix(in srgb, var(--card) 85%, transparent);
+  backdrop-filter: blur(24px) saturate(170%);
 }
 a {
   text-decoration: none;
@@ -45,16 +50,19 @@ header > a:first-child {
   display: flex;
   align-items: center;
   gap: 10px;
-  font: bold 22px Arial;
+  font:
+    700 19px system-ui,
+    sans-serif;
   letter-spacing: -0.8px;
-  margin-right: 20px;
+  margin-right: 12px;
+  min-width: 0;
 }
 header > a:first-child:before {
   content: "";
   width: 34px;
   height: 34px;
   border-radius: 11px;
-  background: #0078bc
+  background: #007aff
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M14 14a6 6 0 1 0-4-4L3 17v4h4v-3h3v-3l1-1 M16 8h.01'/%3E%3C/svg%3E")
     center/23px no-repeat;
 }
@@ -64,7 +72,7 @@ header > a:nth-child(2) {
   padding: 8px 13px;
   background: var(--tint);
   color: var(--accent);
-  border-radius: 9px;
+  border-radius: 100px;
 }
 header > key1017-account {
   margin-left: auto;
@@ -72,14 +80,6 @@ header > key1017-account {
 main {
   padding-top: clamp(32px, 8vh, 90px);
   padding-bottom: 60px;
-}
-main:before {
-  content: "1017K.JS    /    WORKSPACE";
-  font:
-    600 12px ui-monospace,
-    monospace;
-  letter-spacing: 0.13em;
-  color: var(--accent);
 }
 h1 {
   font-size: clamp(28px, 3.8vw, 44px);
@@ -95,7 +95,7 @@ small {
 }
 .tiles {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 18px;
   margin-top: 36px;
 }
@@ -106,8 +106,8 @@ label {
   padding: 26px;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 14px;
-  box-shadow: 0 6px 20px #12689a0a;
+  border-radius: 26px;
+  box-shadow: 0 6px 20px #22223a0a;
 }
 .tiles > a:hover {
   border-color: var(--accent);
@@ -117,7 +117,7 @@ label {
   place-items: center;
   width: 44px;
   height: 44px;
-  border-radius: 13px;
+  border-radius: 16px;
   background: var(--tint);
   color: var(--accent);
   margin-bottom: 28px;
@@ -147,7 +147,7 @@ select {
   font: inherit;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 100px;
   padding: 8px;
   color: inherit;
 }
@@ -158,13 +158,13 @@ select {
   align-content: start;
 }
 .sample.dark {
-  background: #10283c;
+  background: #232326;
   color: #fff;
   color-scheme: dark;
 }
 .sample.light {
   background: #fff;
-  color: #102e4b;
+  color: #1c1c1e;
   color-scheme: light;
 }
 @media (max-width: 760px) {
@@ -185,11 +185,12 @@ select {
   }
   header {
     gap: 4px;
-    min-height: 64px;
+    min-height: 58px;
+    padding: 7px 10px;
   }
   header > a:first-child {
     margin-right: auto;
-    font-size: 18px;
+    font-size: 15px;
     gap: 7px;
   }
   header > a:nth-child(2) {

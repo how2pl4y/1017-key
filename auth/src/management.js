@@ -96,13 +96,13 @@ export async function adminPage(db, hidden) {
   const secretInput =
     '<label>应用密钥 APP_SECRET<input name="secret" type="password" pattern="[A-Za-z0-9_\\-]{43}" autocomplete="new-password" spellcheck="false"></label>';
   let html =
-    "<h2>邀请用户</h2><p>创建新的用户名，用户使用一次性邀请码注册密码或通行密钥。</p>" +
+    '<h2>邀请用户</h2><p>创建新的用户名，用户使用一次性邀请码注册密码或通行密钥。</p><div class="settings-group">' +
     form(
       "invite",
       '<label>用户名<input name="username" required maxlength="128" autocomplete="off"></label>',
       "创建邀请码",
     ) +
-    '<h2 class="service-list-heading">登记新服务</h2><p>使用正式 HTTPS 域名。新服务登记后默认为停用，配置业务端密钥并授权后可启用。密钥留空时由中心生成并仅显示一次。</p>' +
+    '</div><h2 class="service-list-heading">登记新服务</h2><p>使用正式 HTTPS 域名。新服务登记后默认为停用，配置业务端密钥并授权后可启用。密钥留空时由1017K 统一通行证生成并仅显示一次。</p><div class="settings-group">' +
     form(
       "register",
       '<label>应用标识 APP_ID<input name="id" required maxlength="32" pattern="[a-z][a-z0-9\\-]{0,31}"></label>' +
@@ -112,7 +112,7 @@ export async function adminPage(db, hidden) {
         secretInput,
       "登记服务",
     );
-  html += '<h2 class="service-list-heading">已登记服务</h2>';
+  html += '</div><h2 class="service-list-heading">已登记服务</h2>';
   if (!apps.length) html += "<p>暂无服务。</p>";
   for (const app of apps) {
     const id = field("id", app.id);
@@ -145,7 +145,7 @@ export async function adminPage(db, hidden) {
         "revoke",
         id +
           field("username", grant.username) +
-          "<div><b>" +
+          "<div><b>@" +
           esc(grant.username) +
           "</b><small>" +
           esc(grant.role) +

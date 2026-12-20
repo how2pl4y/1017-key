@@ -1,10 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  challenge,
-  create1017Key,
-  hasAllPermissions,
-} from "../sdk/1017k.js";
+import { challenge, create1017Key, hasAllPermissions } from "../sdk/1017k.js";
 import { user, token, contract, malformed, failures } from "./contract/v1.js";
 const origin = "https://pan.test",
   secret = "c".repeat(43),
@@ -114,6 +110,12 @@ test("fail closed", async () => {
     );
 });
 test("事务过期、重复参数和主机边界", async () => {
+  assert.equal(
+    (await k.handle(req("/auth/account?section=devices"))).headers.get(
+      "location",
+    ),
+    "https://key.test/account/security#devices",
+  );
   const login = await k.login(req(), "/files");
   const c = login.headers.get("set-cookie").split(";")[0];
   const q = new URL(login.headers.get("location")).searchParams;

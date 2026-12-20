@@ -100,7 +100,12 @@ function refresh(force = false) {
         !u.permissions.every(text) ||
         !Number.isSafeInteger(u.sessionExpiresAt) ||
         u.sessionExpiresAt <= Date.now() / 1000 ||
-        !(u.avatar === null || text(u.avatar))
+        !(
+          u.avatar === null ||
+          (typeof u.avatar === "string" &&
+            u.avatar.length > 0 &&
+            u.avatar.length <= 2048)
+        )
       )
         throw 503;
       return { user: u };
@@ -148,7 +153,7 @@ function link(label, href) {
   return a;
 }
 function portrait(name, url) {
-  const icon = el("span", Array.from(name)[0].toUpperCase(), "portrait");
+  const icon = el("span", Array.from(name)[0], "portrait");
   try {
     const u = new URL(url);
     if (
@@ -171,7 +176,6 @@ function glyph(name) {
     profile:
       "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2",
     security: "M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M8 12l3 3 5-6",
-    devices: "M3 4h18v13H3z M8 21h8 M12 17v4",
     apps: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
     leave: "M10 3H4v18h6M9 12h12m-5-5 5 5-5 5",
     all: "M8 4h13v12H8z M3 8v12h13 M14 8v3m0 2v.1",
@@ -199,35 +203,113 @@ function glyph(name) {
 }
 const sheet = new CSSStyleSheet();
 sheet.replaceSync(`
-:host{display:inline-flex;vertical-align:middle;min-height:40px;align-items:center;color-scheme:light dark;font:500 14px/1.5 system-ui,sans-serif;--bg:light-dark(#fff,#10283c);--fg:light-dark(#102e4b,#f2faff);--sub:light-dark(#4a667d,#b2cce0);--hover:light-dark(#eef8ff,#193c56);--hot:var(--key-accent,light-dark(#0068a9,#75d8ff));color:var(--fg)}
-:host([theme=dark]){color-scheme:dark}:host([theme=light]){color-scheme:light}
-*{box-sizing:border-box}
-button,a{cursor:pointer;font:inherit;text-decoration:none;color:inherit;display:flex;align-items:center;gap:9px;min-height:40px;background:transparent;border:0;border-radius:10px;padding:9px 12px;text-align:left;overflow-wrap:anywhere}
-button:hover,a:hover{background:var(--hover)}button:disabled{opacity:.6;cursor:wait}
-:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
-.primary,.primary:hover{background:var(--hot);color:var(--bg);font-weight:650}
-.portrait{display:grid;place-items:center;border-radius:50%;width:32px;height:32px;flex:none;background:light-dark(#d8f1ff,#155071);color:light-dark(#005688,#cbf5ff);font-weight:750;overflow:hidden}img{width:100%;height:100%;object-fit:cover}
-.trigger{padding:4px 8px}.label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:min(26vw,154px)}
-[popover]{position:fixed;inset:auto;margin:0;max-height:calc(100dvh - 20px);width:min(316px,100vw - 20px);padding:10px;background:var(--bg);color:var(--fg);border:1px solid light-dark(#d2e3ef,#2c4a61);border-radius:15px;box-shadow:0 12px 38px #10476c20,0 3px 8px #10476c0a;overflow:auto;overscroll-behavior:contain}
-[popover] button,[popover] a{width:100%}
-strong,small,p{display:block;margin:7px 12px;overflow-wrap:anywhere}small,p{color:var(--sub)}strong{font-size:16px}b,.warn{color:var(--hot)}hr{border:0;border-top:1px solid var(--hover);margin:8px}
-:host([compact]) .label{display:none}:host([compact]) .trigger{padding:4px}
-
-svg{flex:none}
-.trigger>svg,[popover] a>svg{color:var(--sub)}
-[popover] a{justify-content:flex-start;gap:13px}
-[popover] a:after{content:"";width:6px;height:6px;border:1.5px solid var(--sub);border-left:0;border-bottom:0;transform:rotate(45deg);margin-left:auto;margin-right:5px}
-[popover] button.warn{gap:13px;color:var(--fg)}
-[popover] button.warn svg{color:var(--hot)}
-[popover] button.warn:hover{background:light-dark(#e3f5ff,#123f5b);color:var(--hot)}
-.identity{display:flex;align-items:center;gap:12px;padding:9px}
-.identity>div{min-width:0}.identity strong,.identity small{margin:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.identity .portrait{width:42px;height:42px;font-size:18px}
-hr{margin:7px 10px;border-color:light-dark(#dcebf5,#2c4a61)}
-[popover] .primary{justify-content:center}
-:host([compact]) .trigger>svg{display:none}
-@media(max-width:480px){.label,.trigger>svg{display:none}}
-
+:host {
+  display: inline-flex;
+  vertical-align: middle;
+  min-height: 44px;
+  align-items: center;
+  color-scheme: light dark;
+  font: 500 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  --bg: light-dark(#fff, #232326);
+  --glass: light-dark(#ffffffed, #242427ed);
+  --fg: light-dark(#1c1c1e, #f5f5f7);
+  --sub: light-dark(#66666e, #b1b1ba);
+  --line: light-dark(#3c3c4326, #ebebf526);
+  --hover: light-dark(#f2f2f7, #303034);
+  --tint: light-dark(#e7f1ff, #163c61);
+  --hot: var(--key-accent, light-dark(#005ebd, #78b8ff));
+  --primary: var(--key-accent, light-dark(#006bdc, #0a84ff));
+  --primary-ink: light-dark(#fff, #0c1928);
+  --danger: light-dark(#b81f33, #ff8290);
+  color: var(--fg);
+}
+:host([theme=dark]) { color-scheme: dark; }
+:host([theme=light]) { color-scheme: light; }
+* { box-sizing: border-box; }
+button, a {
+  cursor: pointer;
+  font: inherit;
+  text-decoration: none;
+  color: inherit;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  background: transparent;
+  border: 0;
+  border-radius: 100px;
+  padding: 9px 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  transition: background .18s ease, transform .18s ease;
+}
+button:hover, a:hover { background: var(--hover); }
+button:active:not(:disabled), a:active { transform: scale(.98); }
+button:disabled { opacity: .6; cursor: wait; }
+:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
+.primary, .primary:hover { background: var(--primary); color: var(--primary-ink); font-weight: 650; }
+.portrait {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  background: linear-gradient(145deg, #61adff, #0069dc);
+  color: #fff;
+  font-weight: 650;
+  overflow: hidden;
+}
+img { width: 100%; height: 100%; object-fit: cover; }
+.trigger { padding: 5px 9px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(20px) saturate(170%); }
+.label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: min(26vw, 154px); }
+[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-height: calc(100dvh - 20px);
+  width: min(316px, 100vw - 20px);
+  padding: 10px;
+  background: var(--glass);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 26px;
+  backdrop-filter: blur(26px) saturate(170%);
+  box-shadow: 0 16px 48px light-dark(#18182826, #0007), 0 2px 7px #00000009;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+[popover] button, [popover] a { width: 100%; border-radius: 16px; }
+strong, small, p { display: block; margin: 7px 12px; overflow-wrap: anywhere; }
+small, p { color: var(--sub); }
+strong { font-size: 17px; }
+b { color: var(--hot); }
+hr { border: 0; border-top: 1px solid var(--line); margin: 9px 10px; }
+svg { flex: none; }
+.trigger > svg, [popover] a > svg { color: var(--sub); }
+[popover] a { justify-content: flex-start; gap: 12px; }
+[popover] a:after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: 1.5px solid var(--sub);
+  border-left: 0;
+  border-bottom: 0;
+  transform: rotate(45deg);
+  margin-left: auto;
+  margin-right: 5px;
+}
+[popover] button.warn { gap: 12px; color: var(--danger); }
+[popover] button.warn:hover { background: var(--hover); }
+.identity { display: flex; align-items: center; gap: 12px; padding: 9px; }
+.identity > div { min-width: 0; }
+.identity strong, .identity small { margin: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.identity .portrait { width: 46px; height: 46px; font-size: 19px; }
+[popover] .primary { justify-content: center; border-radius: 100px; }
+:host([compact]) .label, :host([compact]) .trigger > svg { display: none; }
+:host([compact]) .trigger { padding: 5px; }
+@media (max-width: 480px) { .label, .trigger > svg { display: none; } }
+@media (prefers-reduced-motion: reduce) { button, a { transition: none; } }
 `);
 const actions = ["仅退出此应用", "退出此浏览器中的全部应用", "退出所有设备"];
 class Base extends HTMLElement {
@@ -254,7 +336,7 @@ class Base extends HTMLElement {
     const a = link(
       this.getAttribute("label") ||
         this.textContent.trim() ||
-        "使用 1017Key 登录",
+        "使用 1017K 统一通行证 登录",
       "/auth/login?" +
         new URLSearchParams({
           returnTo: safe(
@@ -389,25 +471,22 @@ class Account extends Base {
       return;
     this.current = JSON.stringify(user);
     const trigger = el("button", null, "trigger");
-    trigger.setAttribute("aria-label", "账号 " + user.displayName);
+    const username = "@" + user.username;
+    trigger.setAttribute("aria-label", "账号 " + username);
     trigger.append(
-      portrait(user.displayName, user.avatar),
-      el("span", user.displayName, "label"),
+      portrait(user.username, user.avatar),
+      el("span", username, "label"),
     );
     trigger.append(glyph("down"));
     const menu = (box) => {
       const head = el("div", null, "identity"),
         meta = el("div");
-      meta.append(
-        el("strong", user.displayName),
-        el("small", "@" + user.username + " · " + user.role),
-      );
-      head.append(portrait(user.displayName, user.avatar), meta);
+      meta.append(el("strong", username), el("small", user.role));
+      head.append(portrait(user.username, user.avatar), meta);
       box.replaceChildren(head, el("hr"));
       for (const [section, name] of Object.entries({
         profile: "个人资料",
         security: "安全设置",
-        devices: "设备",
         apps: "应用授权",
       })) {
         const item = link(name, "/auth/account?section=" + section);

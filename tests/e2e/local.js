@@ -18,6 +18,14 @@ import { initializeLocalDatabase } from "../../auth/schema.js";
 import { rand, valid } from "../../auth/src/common.js";
 import { chromium } from "playwright";
 const domain = "sso.test:8443";
+const appAssets = {
+  "/assets/site.css": "tests/e2e/fixtures/site.css",
+  "/assets/1017k-ui.js": "sdk/1017k-ui.js",
+};
+const demoAssets = {
+  "/ui/demo/": "tests/e2e/fixtures/ui-demo.html",
+  "/ui/demo/demo.js": "tests/e2e/fixtures/ui-demo.js",
+};
 export const url = (id) => "https://" + id + "." + domain;
 export async function bundle(entry) {
   return (
@@ -102,6 +110,7 @@ export async function local(persist = false, mockTurnstile = false) {
       name: "key",
       script: await bundle("auth/src/1017key.js"),
       d1Databases: { DB: "identity" },
+      r2Buckets: { AVATARS: "1017-key" },
       bindings,
       ...(mockTurnstile
         ? {
@@ -116,6 +125,11 @@ export async function local(persist = false, mockTurnstile = false) {
               const [action, token] = (form.get("response") || "").split(".");
               if (token === "network-failure")
                 return new Response(null, { status: 502 });
+              if (token === "expired")
+                return Response.json({
+                  success: false,
+                  "error-codes": ["timeout-or-duplicate"],
+                });
               const success =
                 ["auth", "security", "logout"].includes(action) &&
                 !!token &&
@@ -150,7 +164,9 @@ export async function local(persist = false, mockTurnstile = false) {
   const mf = new Miniflare(
     convertV4MiniflareOptions({
       workers,
-      ...(persist ? { d1Persist: "auth/.local/db" } : {}),
+      ...(persist
+        ? { d1Persist: "auth/.local/db", r2Persist: "auth/.local/r2" }
+        : {}),
     }),
   );
   const db = await mf.getD1Database("DB", "key");
@@ -195,38 +211,19 @@ export async function local(persist = false, mockTurnstile = false) {
           id = host.split(".")[0];
         if (!["key", ...ids].includes(id) || "https://" + host !== url(id))
           throw Error();
-        if (
-          id === "pan" &&
-          [
-            "/ui/demo/",
-            "/ui/demo/demo.js",
-            "/ui/src/1017k-ui.js",
-            "/examples/site.css",
-          ].includes(req.url)
-        ) {
-          const path =
-            req.url.slice(1) + (req.url.endsWith("/") ? "index.html" : "");
+        const asset =
+          id !== "key" &&
+          (appAssets[req.url] || (id === "pan" && demoAssets[req.url]));
+        if (asset) {
           res.writeHead(200, {
             "content-type":
-              (path.endsWith("js")
+              (asset.endsWith(".js")
                 ? "text/javascript"
-                : path.endsWith("css")
+                : asset.endsWith(".css")
                   ? "text/css"
                   : "text/html") + ";charset=utf-8",
           });
-          return res.end(readFileSync(path));
-        }
-        if (
-          id !== "key" &&
-          ["/assets/site.css", "/assets/1017k-ui.js"].includes(req.url)
-        ) {
-          const css = req.url.endsWith("css");
-          res.writeHead(200, {
-            "content-type": css ? "text/css" : "text/javascript;charset=utf-8",
-          });
-          return res.end(
-            readFileSync(css ? "examples/site.css" : "ui/src/1017k-ui.js"),
-          );
+          return res.end(readFileSync(asset));
         }
         let chunks = [];
         for await (const part of req) chunks.push(part);
@@ -239,12 +236,14 @@ export async function local(persist = false, mockTurnstile = false) {
           body: chunks.length ? Buffer.concat(chunks) : undefined,
           redirect: "manual",
         });
+        const responseBody = Buffer.from(await out.arrayBuffer());
         res.writeHead(out.status, {
           ...Object.fromEntries(out.headers),
           "set-cookie": out.headers.getSetCookie(),
         });
-        res.end(Buffer.from(await out.arrayBuffer()));
-      } catch {
+        res.end(responseBody);
+      } catch (error) {
+        console.error("Local proxy request failed:", error);
         res.writeHead(503);
         res.end();
       }

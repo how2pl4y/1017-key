@@ -1,4 +1,4 @@
-import { create1017Key, AuthError } from "../sdk/1017k.js";
+import { create1017Key, AuthError } from "../../../sdk/1017k.js";
 export default {
   async fetch(r, env) {
     const k = create1017Key(env),
@@ -28,20 +28,14 @@ export default {
         [
           "security",
           "安全设置",
-          "管理密码和通行密钥",
+          "管理登录凭据和设备",
           "M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M8 12l3 3 5-6",
-        ],
-        [
-          "devices",
-          "登录设备",
-          "查看和注销活跃会话",
-          "M3 4h18v13H3z M8 21h8 M12 17v4",
         ],
       ];
       const details =
         p === "/signed-out"
           ? "<p>其他应用的登录状态保持不变。</p>"
-          : '<p>通过 1017Key 管理个人资料、登录凭据和设备。</p><div class="tiles">' +
+          : '<p>通过1017K 统一通行证管理个人资料、登录凭据和设备。</p><div class="tiles">' +
             cards
               .map(
                 ([id, title, desc, path]) =>

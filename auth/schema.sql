@@ -18,7 +18,7 @@ CREATE INDEX pending ON exits(master);
 
 CREATE TABLE challenges(hash TEXT PRIMARY KEY,data TEXT,exp INTEGER);
 CREATE TABLE invites(hash TEXT PRIMARY KEY,uid TEXT NOT NULL REFERENCES users,exp INTEGER);
-CREATE TABLE recovery(hash TEXT PRIMARY KEY,uid TEXT NOT NULL REFERENCES users,exp INTEGER);
+CREATE TABLE recovery(hash TEXT PRIMARY KEY,uid TEXT NOT NULL REFERENCES users,generated_at INTEGER NOT NULL CHECK(generated_at>0));
 CREATE TABLE audit(id INTEGER PRIMARY KEY,uid TEXT,event TEXT,exp INTEGER);
 CREATE TABLE limits(hash TEXT PRIMARY KEY,n INTEGER,exp INTEGER);
 
@@ -28,6 +28,6 @@ CREATE INDEX expire_codes ON codes(exp);
 CREATE INDEX expire_exits ON exits(exp);
 CREATE INDEX expire_challenges ON challenges(exp);
 CREATE INDEX expire_invites ON invites(exp);
-CREATE INDEX expire_recovery ON recovery(exp);
+CREATE UNIQUE INDEX recovery_one_per_user ON recovery(uid);
 CREATE INDEX expire_audit ON audit(exp);
 CREATE INDEX expire_limits ON limits(exp);

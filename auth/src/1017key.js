@@ -1,11 +1,13 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { need, now, rand, valid, hash, Failure, sql } from "./common.js";
 import web from "./web.js";
+import { avatarVersion, readAvatar } from "./avatar.js";
 export default web;
 const allowed =
   " JOIN masters m ON m.hash=s.master JOIN users u ON u.id=m.uid JOIN apps a ON a.id=s.app LEFT JOIN grants g ON g.uid=m.uid AND g.app=s.app WHERE s.hash=? AND s.app=? AND m.exp>unixepoch() AND s.exp>unixepoch()";
-async function call(db, method, x) {
+async function call(env, method, x) {
   try {
+    const db = env.DB;
     const q = sql(db);
     need(x?.version === 1 && typeof x.clientId === "string");
     const {
@@ -69,6 +71,8 @@ async function call(db, method, x) {
     else if (method === "revoke") {
       await q("DELETE FROM sessions WHERE hash=? AND app=?", h, id).run();
       data = { signedOut: true };
+    } else if (method === "avatar") {
+      data = { image: await readAvatar(env.AVATARS, row.id) };
     } else if (method === "exit") {
       need(["global", "all"].includes(scope));
       const t = rand();
@@ -81,13 +85,16 @@ async function call(db, method, x) {
         now() + 120,
       ).run();
       data = { t };
-    } else
+    } else {
+      const version = await avatarVersion(env.AVATARS, row.id);
       data = {
         user: {
           id: row.id,
           username: row.username,
           displayName: row.username,
-          avatar: null,
+          avatar: version
+            ? app.url + "auth/avatar?v=" + encodeURIComponent(version)
+            : null,
           appId: id,
           role: row.role,
           permissions: JSON.parse(row.permissions),
@@ -95,6 +102,7 @@ async function call(db, method, x) {
         },
         ...(method === "exchange" ? { sessionToken: token } : {}),
       };
+    }
     return { ok: true, data };
   } catch (e) {
     return {
@@ -108,19 +116,22 @@ async function call(db, method, x) {
 }
 export class AuthService extends WorkerEntrypoint {
   exchangeCode(x) {
-    return call(this.env.DB, "exchange", x);
+    return call(this.env, "exchange", x);
   }
   verifySession(x) {
-    return call(this.env.DB, "verify", x);
+    return call(this.env, "verify", x);
+  }
+  getAvatar(x) {
+    return call(this.env, "avatar", x);
   }
   getAuthorizedApps(x) {
-    return call(this.env.DB, "apps", x);
+    return call(this.env, "apps", x);
   }
   revokeAppSession(x) {
-    return call(this.env.DB, "revoke", x);
+    return call(this.env, "revoke", x);
   }
   async createLogoutTransaction(x) {
-    const r = await call(this.env.DB, "exit", x);
+    const r = await call(this.env, "exit", x);
     if (r.ok)
       r.data = { continueUrl: this.env.AUTH_ORIGIN + "/logout?t=" + r.data.t };
     return r;

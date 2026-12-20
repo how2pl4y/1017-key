@@ -176,6 +176,14 @@ export function create1017Key(env, options = {}) {
           {
             exchangeCode: () => valid(d.sessionToken) && userOK(),
             verifySession: userOK,
+            getAvatar: () =>
+              d.image === null ||
+              (["image/png", "image/jpeg", "image/webp"].includes(
+                d.image?.type,
+              ) &&
+                d.image.bytes instanceof ArrayBuffer &&
+                d.image.bytes.byteLength > 0 &&
+                d.image.bytes.byteLength <= 2 * 1024 * 1024),
             getAuthorizedApps: () =>
               Array.isArray(d.apps) &&
               d.apps.every(
@@ -197,7 +205,11 @@ export function create1017Key(env, options = {}) {
         return (
           u?.appId === clientId &&
           [u.id, u.username, u.displayName].every(txt) &&
-          img(u.avatar) &&
+          (u.avatar === null ||
+            (typeof u.avatar === "string" &&
+              u.avatar.length <= 2048 &&
+              u.avatar.startsWith("https://") &&
+              URL.canParse(u.avatar))) &&
           word(u.role) &&
           Array.isArray(u.permissions) &&
           u.permissions.length <= 64 &&
@@ -242,6 +254,7 @@ export function create1017Key(env, options = {}) {
             icon,
           })),
         };
+      if (method === "getAvatar") return { image: d.image };
       return method === "createLogoutTransaction"
         ? { continueUrl: d.continueUrl }
         : { signedOut: true };
@@ -276,7 +289,11 @@ export function create1017Key(env, options = {}) {
   }
   /** 构造固定中心白名单地址。 */ function getAccountUrl(section = "profile") {
     check(["profile", "security", "devices", "apps"].includes(section));
-    return center + "/account/" + section;
+    return (
+      center +
+      "/account/" +
+      (section === "devices" ? "security#devices" : section)
+    );
   }
   /** 生成一次性 PKCE 事务。 */
   async function login(r, returnTo) {
@@ -483,6 +500,19 @@ export function create1017Key(env, options = {}) {
         me: async () => {
           await session(r);
           return json({ user: await getUser(r) });
+        },
+        avatar: async () => {
+          const { s } = read(r);
+          check(valid(s), "unauthenticated");
+          const { image } = await rpc("getAvatar", { sessionToken: s });
+          if (!image) return new Response(null, { status: 404, headers });
+          return new Response(image.bytes, {
+            headers: {
+              ...headers,
+              "Content-Type": image.type,
+              "X-Content-Type-Options": "nosniff",
+            },
+          });
         },
         apps: async () => json({ apps: await getApps(r) }),
         csrf: async () => json({ csrfToken: await getCsrfToken(r) }),
