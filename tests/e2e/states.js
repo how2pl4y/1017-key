@@ -72,11 +72,17 @@ export async function states(browser, pan) {
       new PageTransitionEvent("pageshow", { persisted: true }),
     ),
   );
-  await account.getByText(/服务暂不可用/).waitFor();
+  await account
+    .locator(".sdk-toast output")
+    .filter({ hasText: "服务暂不可用" })
+    .waitFor();
   assert.equal(await account.locator("a").count(), 0);
   status = 429;
   await account.getByText(/重试/).click();
-  await account.getByText(/请求过多/).waitFor();
+  await account
+    .locator(".sdk-toast output")
+    .filter({ hasText: "请求过多" })
+    .waitFor();
   await p.goto(pan + "/ui/demo/");
   await account.locator(".trigger").waitFor();
   assert.equal(await p.title(), "1017K 统一通行证 · 状态演示");
@@ -87,9 +93,31 @@ export async function states(browser, pan) {
   await checkAccountOnly();
   assert.equal(appListRequests, 0);
   await p.selectOption("select", "离线");
-  await account.getByText(/网络已断开/).waitFor();
+  await account
+    .locator(".sdk-toast output")
+    .filter({ hasText: "网络已断开" })
+    .waitFor();
   await p.selectOption("select", "超时");
-  await account.getByText(/请求超时/).waitFor();
+  await account
+    .locator(".sdk-toast output")
+    .filter({ hasText: "请求超时" })
+    .waitFor();
+  await p.selectOption("select", "撤销未确认");
+  await account.locator(".trigger").click();
+  await account.getByRole("button", { name: "仅退出此应用" }).click();
+  await account.getByRole("button", { name: "确认退出" }).click();
+  await account
+    .locator(".sdk-toast output")
+    .filter({ hasText: "远程撤销未确认" })
+    .waitFor();
+  assert(
+    await account.locator(".sdk-toast").evaluate((e) => {
+      const rect = e.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom < innerHeight;
+    }),
+  );
+  await account.getByRole("button", { name: "关闭提示" }).click();
+  assert.equal(await account.locator(".sdk-toast").count(), 0);
   await context.close();
   console.log(
     "PASS UI slow coalescing remount malicious input restored-page event 503 429",

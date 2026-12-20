@@ -6,16 +6,17 @@
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hyp0selenia/1017key.git"
+    "url": "git+https://github.com/hyp0selenia/1017-key.git"
   },
   "engines": {
     "node": ">=24.18.0"
   },
   "scripts": {
     "test": "node --test tests/*.test.js && node prepare-production.js --check",
-    "build": "wrangler deploy --dry-run",
-    "build:production": "node configure-build.js && wrangler deploy --dry-run --config wrangler.production.jsonc",
-    "admin": "node manage.js"
+    "build": "npm run check:browser && wrangler deploy --dry-run",
+    "build:production": "npm run check:browser && node configure-build.js && wrangler deploy --dry-run --config wrangler.production.jsonc",
+    "admin": "node manage.js",
+    "check:browser": "node --check < src/assets/browser.txt && node --check < src/assets/recovery-pdf.txt"
   },
   "dependencies": {
     "@simplewebauthn/server": "14.2.1"

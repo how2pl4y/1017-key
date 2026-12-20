@@ -223,7 +223,7 @@ npm run check
 | 命令 | 用途 |
 | --- | --- |
 | `npm test` | 认证中心、初始化 SQL 和 SDK 单元测试 |
-| `npm run build` | 认证中心 dry-run、服务端 SDK 和 UI 语法检查 |
+| `npm run build` | 浏览器脚本语法检查、认证中心 dry-run、服务端 SDK 和 UI 语法检查 |
 | `npm run e2e` | D1、Service Binding、登录、权限、退出、SDK 接入和账号 UI 端到端测试 |
 | `npm run check` | 依次执行上述测试及构建 |
 | `npm run dev` | 启动带本地持久化数据的认证中心和两个测试应用，并打开专用测试浏览器 |
@@ -311,7 +311,8 @@ DELETE FROM administrators WHERE uid = '<已核验的用户 ID>';
 
 ```text
 auth/                  认证中心 Worker、账户页面和 D1 数据库
-  src/                 认证、RPC、管理及浏览器逻辑
+  src/                 认证、RPC、管理与页面模板
+    assets/            浏览器脚本、恢复密钥 PDF 生成器和样式
   schema.sql           数据库表和索引
   prepare-production.js  生产初始化及首次邀请
   configure-build.js     从构建变量生成生产配置

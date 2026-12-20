@@ -256,7 +256,6 @@ summary::marker { color: var(--hot); }
 .toast[data-visible] {
   opacity: 1;
   transform: translate(-50%, 0);
-  pointer-events: auto;
 }
 .toast-body { min-width: 0; padding: 4px 0; }
 .toast output { display: block; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
@@ -288,6 +287,7 @@ summary::marker { color: var(--hot); }
 }
 @keyframes toast-spin { to { transform: rotate(360deg); } }
 .toast #toast-dismiss {
+  pointer-events: auto;
   width: 34px;
   height: 34px;
   min-height: 34px;
@@ -300,6 +300,7 @@ summary::marker { color: var(--hot); }
 }
 .toast #toast-dismiss:hover { background: var(--block); }
 .toast #toast-reverify {
+  pointer-events: auto;
   display: inline-flex;
   margin-top: 6px;
   padding: 8px 14px;

@@ -308,6 +308,42 @@ svg { flex: none; }
 [popover] .primary { justify-content: center; border-radius: 100px; }
 :host([compact]) .label, :host([compact]) .trigger > svg { display: none; }
 :host([compact]) .trigger { padding: 5px; }
+.sdk-toast[popover] {
+  inset: calc(12px + env(safe-area-inset-top)) auto auto 50%;
+  transform: translateX(-50%);
+  width: min(460px, calc(100vw - 24px));
+  border-radius: 24px;
+  padding: 12px;
+  display: none;
+  grid-template-columns: 26px minmax(0, 1fr) 34px;
+  align-items: start;
+  gap: 10px;
+  pointer-events: none;
+}
+.sdk-toast[popover]:popover-open { display: grid; }
+.sdk-toast .toast-icon {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 26px;
+  height: 26px;
+  margin-top: 3px;
+  color: var(--danger);
+  background: light-dark(#fce7eb,#4d2630);
+  font-weight: 700;
+}
+.sdk-toast output { padding-top: 4px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.sdk-toast button {
+  width: 34px;
+  min-height: 34px;
+  height: 34px;
+  justify-content: center;
+  padding: 0;
+  font-size: 23px;
+  line-height: 1;
+  color: var(--sub);
+  pointer-events: auto;
+}
 @media (max-width: 480px) { .label, .trigger > svg { display: none; } }
 @media (prefers-reduced-motion: reduce) { button, a { transition: none; } }
 `);
@@ -326,6 +362,7 @@ class Base extends HTMLElement {
     this.destroy();
   }
   destroy() {
+    clearTimeout(this.toastTimer);
     this.life?.abort();
     this.root.replaceChildren();
   }
@@ -350,6 +387,27 @@ class Base extends HTMLElement {
   }
   render() {
     this.login();
+  }
+  notify(message) {
+    clearTimeout(this.toastTimer);
+    this.root.querySelector(".sdk-toast")?.remove();
+    const toast = el("div", null, "sdk-toast");
+    toast.popover = "manual";
+    const icon = el("span", "!", "toast-icon");
+    icon.setAttribute("aria-hidden", "true");
+    const output = el("output");
+    output.setAttribute("aria-live", "polite");
+    output.setAttribute("aria-atomic", "true");
+    const dismiss = btn("×", () => {
+      clearTimeout(this.toastTimer);
+      toast.remove();
+    });
+    dismiss.setAttribute("aria-label", "关闭提示");
+    toast.append(icon, output, dismiss);
+    this.root.append(toast);
+    toast.showPopover();
+    output.textContent = message;
+    this.toastTimer = setTimeout(() => toast.remove(), 10000);
   }
   popup(trigger, fill) {
     const box = el("section");
@@ -455,13 +513,21 @@ class Account extends Base {
   }
   render({ user, error }) {
     if (this.busy) return;
-    if (error === 401) return this.login();
+    if (error === 401) {
+      this.login();
+      if (this.current && accounts.values().next().value === this)
+        this.notify(messages[401]);
+      this.current = null;
+      return;
+    }
     if (!user) {
       const e = error
         ? btn((messages[error] || messages[503]) + " · 重试", () => refresh())
         : el("small", "加载账号…");
       e.role = "status";
       this.root.replaceChildren(e);
+      if (error && accounts.values().next().value === this)
+        this.notify(messages[error] || messages[503]);
       return;
     }
     if (
@@ -531,17 +597,14 @@ class Account extends Base {
               window.top.location.href = target;
             } catch (e) {
               if (signal.aborted) return;
-              const msg = el(
-                "p",
-                (messages[e] || messages[503]) + "。请重新检查登录状态。",
-              );
-              msg.role = "alert";
               box.replaceChildren(
-                msg,
                 btn("重新检查", () => {
                   box.hidePopover();
                   refresh(true);
                 }),
+              );
+              this.notify(
+                (messages[e] || messages[503]) + "。请重新检查登录状态。",
               );
               if (e === "revoke_unknown") {
                 channel?.postMessage("refresh");

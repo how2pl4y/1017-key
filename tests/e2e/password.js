@@ -400,12 +400,23 @@ try {
     .bind(await hash(masterCookie.value))
     .run();
   const add = other.locator("[data-action=add]");
+  const previousViewport = other.viewportSize();
+  await other.setViewportSize({ width: 320, height: 640 });
   await add.click();
   await other
     .locator("output")
     .filter({ hasText: "请点击“重新验证”" })
     .waitFor();
-  await other.getByRole("link", { name: "重新验证" }).click();
+  const notification = other.locator("#toast[data-visible]");
+  assert(
+    await notification.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom < innerHeight && rect.top < 40;
+    }),
+  );
+  assert.equal(await other.locator("#toast-reverify").isVisible(), true);
+  await notification.getByRole("link", { name: "重新验证" }).click();
+  if (previousViewport) await other.setViewportSize(previousViewport);
   await other.waitForFunction(() => !!window.__token);
   await other.locator("[name=username]").fill(username);
   await other.locator("[name=password]").fill(restoredPassword);

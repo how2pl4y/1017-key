@@ -1,4 +1,4 @@
-import styles from "./style.txt";
+import styles from "./assets/style.txt";
 import {
   layout,
   accountHead,
@@ -26,8 +26,8 @@ import {
   Failure,
   limit,
 } from "./common.js";
-import script from "./browser.txt";
-import recoveryPdfScript from "./recovery-pdf.txt";
+import script from "./assets/browser.txt";
+import recoveryPdfScript from "./assets/recovery-pdf.txt";
 import {
   createPassword,
   verifyPassword,
