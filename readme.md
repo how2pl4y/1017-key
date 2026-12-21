@@ -4,11 +4,11 @@
 
 - 用户支持密码、WebAuthn 通行密钥、恢复密钥和多设备会话。
 - 管理员可以邀请用户、登记应用、管理应用角色和权限、停用服务及轮换应用密钥。
-- 认证中心使用 Cloudflare Workers、D1 和 Turnstile，业务 Worker 通过 Service Binding 调用认证服务。
+- 认证中心使用 Cloudflare Workers、D1、R2 和 Turnstile，业务 Worker 通过 Service Binding 调用认证服务。
 
 本仓库包含认证中心、业务接入 SDK（服务端 SDK 和浏览器账号组件）以及本地验收测试。使用自己的 Cloudflare 账户即可部署。
 
-[部署认证中心](#部署认证中心) · [首次注册](#首次注册) · [接入业务应用](#接入业务应用) · [本地开发](#本地开发) · [更新和维护](#更新和维护)
+[部署认证中心](#部署认证中心) · [首次注册](#首次注册) · [账号与安全设置](#账号与安全设置) · [接入业务应用](#接入业务应用) · [本地开发](#本地开发) · [更新和维护](#更新和维护)
 
 ## 部署认证中心
 
@@ -21,7 +21,7 @@
 | 资源 | 配置 |
 | --- | --- |
 | Worker | 创建一个名为 `1017-key` 的 Worker，可先部署 Hello World 模板 |
-| D1 数据库 | 创建名为 `1017-key` 的空数据库，记录数据库 UUID |
+| D1 数据库 | 创建名为 `1017-key` 的空数据库，记录数据库 UUID，认证中心绑定名为 `DB` |
 | R2 存储桶 | 创建或复用私有存储桶 `1017-key`，Worker 通过 `AVATARS` 绑定读写头像 |
 | 自定义域名 | 选择一个正式的认证中心子域名，例如 `key.example.com`，部署时替换为自己的实际域名 |
 | Turnstile | 创建 Managed Widget，并将实际认证中心主机名添加到 Hostnames，记录 Site Key 和 Secret Key |
@@ -137,6 +137,8 @@ npx wrangler deploy --config wrangler.production.jsonc --secrets-file $secretFil
 
 首次发布成功后，可以在 Cloudflare Dashboard 中打开 Worker `1017-key` → Settings → Build（Workers Builds），连接 GitHub 仓库。
 
+GitHub Actions 的 [CI](.github/workflows/ci.yml) 在 `main` 推送、PR 和手动触发时运行完整 `npm run check`。正式发布由 Cloudflare Workers Builds 执行，发布后可分别在 GitHub Actions 和 Cloudflare 的 Builds、Deployments 中核对结果及 Git 提交。
+
 | 设置项 | 填写内容 |
 | --- | --- |
 | GitHub 仓库 | `hyp0selenia/1017-key`，或你的 Fork |
@@ -169,6 +171,8 @@ Cloudflare 会为构建流程使用相应的部署 Token。`TURNSTILE_SECRET` �
 
 如果仍在部署时使用的 PowerShell 窗口，可运行 `notepad (Join-Path $delivery 'owner.txt')` 打开邀请码文件。
 
+## 账号与安全设置
+
 认证中心中的主要页面如下。
 
 | 路径 | 功能 |
@@ -181,33 +185,100 @@ Cloudflare 会为构建流程使用相应的部署 Token。`TURNSTILE_SECRET` �
 
 常规登录使用用户名和密码，也可直接使用设备通行密钥。密码输入支持显示或隐藏。
 
-其他用户可由管理员输入用户名生成邀请，并在 24 小时内完成注册。普通用户需要管理员授权后才能访问对应的业务应用。恢复账号会重新设置登录凭据并结束所有会话，修改密码会使其他会话失效。
+管理员在「服务管理」展开「邀请用户」，输入用户名并创建一次性邀请码。将用户名和邀请码交给用户，在 24 小时内完成注册。即使已注册账号，用户仍须获得对应应用的授权后才能访问。
+
+「安全设置」提供密码、通行密钥、恢复密钥和设备管理的快捷入口。设置或修改密码的表单按需展开，添加或移除通行密钥、修改密码及生成恢复密钥要求最近 5 分钟内完成身份验证。超过时限时，点击「重新验证」并完成验证后继续操作。至少保留一种可用的登录方式，增加密码或其他通行密钥后才可移除唯一的通行密钥。修改密码会使其他设备的会话失效，恢复账号会重新设置登录凭据并结束所有会话。
 
 恢复账号时，选择登录页的「忘记密码或恢复账号」，粘贴最新恢复密钥，再选择密码或通行密钥作为新的登录方式。恢复时无需再次填写用户名。恢复密钥由 25 位字母数字组成，按 5 组排列，输入时可以忽略分隔符和字母大小写。
 
-恢复密钥无有效期限，每个账号仅最新生成的一把密钥有效。成功恢复账号时会自动生成新的恢复密钥，也可以在「安全设置」中主动生成。安全设置显示上一次生成时间。生成时需要近期身份验证，页面仅在生成时展示完整密钥，可复制、打印或下载包含账号、生成时间及密钥的 PDF，文件名为 `1017-key-用户名.pdf`，采用 Times New Roman 与宋体排版。
+恢复密钥无有效期限，每个账号仅最新生成的一把密钥有效。成功恢复账号时会自动生成新的恢复密钥，也可以在「安全设置」中主动生成。安全设置以 UTC 显示上一次生成时间。生成时需要近期身份验证，页面仅在生成时展示完整密钥，可复制、打印或下载包含账号、生成时间、服务地址及密钥的 PDF。文件名为 `1017-key-用户名.pdf`，去除账号展示使用的 `@` 前缀，采用 Times New Roman 与宋体优先的衬线字体排版。下载和打印均在浏览器中完成。
 
-个人资料页可上传、替换或删除头像，支持 PNG、JPG、WebP，原图最大 20 MB。浏览器在上传前保留宽高比，将最长边缩小至 384 像素以内并压缩至 128 KB 以内，优先使用 WebP 格式。压缩后的头像保存在私有 R2 存储桶，授权的业务应用可通过同源 `/auth/avatar` 获取当前用户的头像。已有头像可正常读取，重新上传时应用压缩。未上传时显示用户名首字符，界面以 `@用户名` 展示账号。
+个人资料页可上传、替换或删除头像，支持 PNG、JPG、WebP，原图最大 20 MB。浏览器在上传前保留宽高比，将最长边缩小至 384 像素以内并压缩至 128 KB 以内，优先使用 WebP 格式。压缩后的头像保存在私有 R2 存储桶，授权的业务应用可通过同源 `/auth/avatar` 获取当前用户的头像。已有头像可正常读取，重新上传时应用压缩。未上传或头像加载失败时显示用户名首字符，界面以 `@用户名` 展示账号。
+
+### 应用授权与退出登录
+
+「应用授权」显示已授予的应用、业务角色、具体权限及启用状态。已启用的服务可以通过「打开应用」访问。普通用户的应用授权页面为只读，授权及撤销操作由中心全局管理员在「服务管理」完成。
+
+| 操作 | 影响范围 |
+| --- | --- |
+| 通行证页面右上角「退出登录」 | 当前浏览器的中心会话及关联业务会话 |
+| 安全设置「注销设备」 | 指定设备的中心会话及关联业务会话 |
+| 业务应用「仅退出此应用」 | 当前应用会话 |
+| 业务应用「退出此浏览器中的全部应用」 | 当前浏览器的中心会话及关联业务会话 |
+| 业务应用「退出所有设备」 | 账号全部设备的会话，需要重新验证及 Turnstile |
+| 全局管理员在中心应用授权页「退出应用」 | 该管理员账号在指定应用的所有设备会话，保留应用授权 |
+| 管理员「撤销授权」或「停用服务」 | 分别撤销指定用户对该应用的授权，或停用该应用并使其业务会话失效 |
+
+### 用户界面规范
+
+- 品牌名称统一使用「1017K 统一通行证」，保留 `1017K` 与中文之间的空格。账号显示为 `@用户名`，稳定用户 ID 仅用于内部身份映射。
+- 登录首页同时提供密码和通行密钥入口。在注册、恢复界面按需显示相应凭据与登录方式，保留用户名自动填充、密码显示切换和键盘操作。
+- 账号页面采用桌面侧边导航、移动端底部导航，支持浅色与深色主题。网页采用随平台适配的系统字体栈，恢复密钥 PDF 使用独立的衬线字体栈。安全设置先展示当前状态，复杂表单按需展开。服务管理仅对全局管理员开放。
+- 表单操作反馈使用顶部 Toast，支持关闭。身份验证过期的提示应提供重新验证入口，Turnstile、CSRF、通行密钥挑战过期和其他错误分别给出对应的处理信息。
+- 修改登录、账号管理或恢复 PDF 时，检查桌面和移动端布局、深色模式、键盘操作、真实凭据流程及打印下载。业务账号 UI 组件的开发要求见 [SDK 手册](sdk/readme.md)。
 
 ## 接入业务应用
 
 从同一 Git 提交中取得业务接入文件。
 
 - [sdk/1017k.js](sdk/1017k.js) — 必需的服务端 SDK，无额外运行时依赖。
-- [sdk/readme.md](sdk/readme.md) — 业务接入手册，含可运行 Worker 示例、浏览器账号 UI 接入及开发规范。
+- [sdk/readme.md](sdk/readme.md) — 业务接入手册，含 AI Agent 接入提示词、可运行 Worker 示例、角色与权限设计、浏览器账号 UI 开发及验收规范。
 - [sdk/1017k.d.ts](sdk/1017k.d.ts) — TypeScript 项目可同时使用类型声明。
 - [sdk/1017k-ui.js](sdk/1017k-ui.js) — 可选的浏览器账号 UI，提供登录按钮、用户头像、账号菜单和退出操作。
 
-以一个名为 `notes` 的应用为例，管理员可以这样开通服务。
+### 使用 AI Agent 接入
 
-1. 登录认证中心，在 `/account/admin` 登记应用 ID、名称、正式 HTTPS 首页及精确回调地址，例如 `https://notes.example.com/auth/callback`。
+将 SDK 文件与同版本的接入手册交给业务项目的 Agent，并提供实际的业务域名及认证中心 HTTPS origin。Agent 负责核对实际业务入口、原登录方式、权限组、账号与数据归属，完成 SDK 接入并交付应用登记信息、角色权限清单及验收结果。已有账号通过中心返回的稳定 `user.id` 与原业务账号关联。业务权限、租户、ACL 和既有机器 API 凭据按应用实际规则进行校验。SDK 手册中的「已调研项目的接入画像」记录已阅读的各项目 README、原有认证方式及未来接入重点，可作为实际改造前的参考。
+
+业务 Worker 与认证中心 Worker 使用同一 Cloudflare 账户。两者通过命名 Service Binding 连接，浏览器通过各自 HTTPS 域名完成登录跳转。新增应用的管理流程在已部署的中心页面完成，业务代码及运行变量、Secret 和 Service Binding 配置由对应业务 Worker 发布。
+
+### 登记应用与授权
+
+以一个名为 `notes` 的应用为例，业务 Agent 应提供下列登记信息，示例域名均需替换为实际部署域名。
+
+| 服务管理字段 | 示例 |
+| --- | --- |
+| 应用标识 APP_ID | `notes`，格式 `[a-z][a-z0-9-]{0,31}` |
+| 显示名称 | 工作笔记 |
+| 正式服务地址 | `https://notes.example.com/` |
+| 精确回调地址 | `https://notes.example.com/auth/callback` |
+| 应用密钥 APP_SECRET | 留空自动生成，或由操作者提供独立随机密钥 |
+
+管理员可以按以下顺序开通服务。
+
+1. 登录认证中心，在 `/account/admin` 展开「登记新服务」，登记应用 ID、名称、正式 HTTPS 首页及精确回调地址。重复登记返回 409。
 2. 生成应用密钥 `APP_SECRET`，将其保存为业务 Worker 的运行时 Secret。由认证中心生成的原始密钥仅在创建时显示一次。
-3. 在业务 Worker 中配置 `APP_ID`、`APP_ORIGIN`、`AUTH_ORIGIN`，独立生成 `TX_SECRET`，并添加名为 `AUTH` 的 Service Binding，指向同一 Cloudflare 账户中 `1017-key` Worker 的 `AuthService` 命名入口。
-4. 按接入手册在业务 Worker 中处理认证路由、保护需要登录的页面和 API，并保留业务的数据归属及权限校验。
-5. 在中心服务管理页面，为指定用户选择角色和权限，再启用服务。新登记的服务初始为停用状态。
-6. 发布业务 Worker，验证首次登录、已登录用户跨应用访问、注销和撤销授权。
+3. 根据下表配置业务 Worker，并按接入手册在服务端处理认证路由、保护需要登录的页面与 API，校验业务的数据归属以及权限。
+4. 在中心服务卡片展开「授予或更新用户权限」，填写已存在的用户名、应用角色及逗号分隔的权限（例如 `read,write`），保存后点击「启用服务」。新登记的服务初始为停用状态。
+5. 发布业务 Worker，验证首次登录、已登录用户跨应用访问、未授权访问、注销和撤销授权。
 
-各业务应用保留独立的会话 Cookie。业务认证只能通过服务端 `AUTH` 绑定完成，应用密钥留在业务 Worker 的运行时 Secret 中。关于配置字段、代码示例和接入验收，请见[业务接入手册](sdk/readme.md)。
+| 业务 Worker 配置 | 类型 | 示例或来源 |
+| --- | --- | --- |
+| `APP_ID` | 运行变量 | `notes`，与中心登记一致 |
+| `APP_ORIGIN` | 运行变量 | `https://notes.example.com`，无末尾斜线 |
+| `AUTH_ORIGIN` | 运行变量 | `https://key.example.com`，实际认证中心 origin，无末尾斜线 |
+| `AUTH` | Service Binding | `1017-key` Worker 的 `AuthService` 命名入口 |
+| `APP_SECRET` | 运行时 Secret | 与中心登记时的应用密钥一致 |
+| `TX_SECRET` | 运行时 Secret | 业务端独立生成，用于认证事务与 CSRF |
+
+合并以下配置至业务 Worker 的 Wrangler 配置，并保留其现有业务绑定。
+
+```jsonc
+{
+  "vars": {
+    "APP_ID": "notes",
+    "APP_ORIGIN": "https://notes.example.com",
+    "AUTH_ORIGIN": "https://key.example.com"
+  },
+  "services": [
+    { "binding": "AUTH", "service": "1017-key", "entrypoint": "AuthService" }
+  ]
+}
+```
+
+`APP_SECRET` 和 `TX_SECRET` 均为独立的随机 32 字节值，以无填充 base64url 表示（43 字符）。需要生成其中一项时，可执行 `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`，并在业务 Worker 的 Variables and Secrets 中配置为 Secret。轮换应用密钥时，在中心服务卡片提交新密钥，并同步更新业务 Worker 的 `APP_SECRET`。
+
+应用角色和权限由各业务项目定义，按实际路由校验，字符串大小写精确匹配。每个应用角色和权限项最多 64 字符，每次授权最多 64 个权限项，填写时使用逗号分隔且无空格。全局管理员身份在中心独立授予，应用角色仅用于对应业务的权限判断。各业务应用保留独立的会话 Cookie，业务认证通过服务端 `AUTH` 绑定完成。完整代码示例、权限矩阵和验收步骤见 [SDK 接入手册](sdk/readme.md)。
 
 ## 本地开发
 
@@ -241,7 +312,7 @@ npm run check
 | Chat 测试应用 | `https://chat.sso.test:8443/files` |
 | 账号 UI 状态预览 | `https://pan.sso.test:8443/ui/demo/` |
 
-本地管理员邀请码位于 `.local/invite`，数据库位于 `auth/.local/db`，本地密码密钥位于 `auth/.local/password-pepper`。测试使用临时数据库，截图位于 `test-results/screens/`。生产环境持续启用 Turnstile，本地专用演练允许关闭它，自动测试另使用模拟 Siteverify 检查验证失败和重放行为。
+本地管理员邀请码位于 `.local/invite`，数据库位于 `auth/.local/db`，R2 数据位于 `auth/.local/r2`，本地密码密钥位于 `auth/.local/password-pepper`。测试使用临时数据库，截图位于 `test-results/screens/`。生产环境持续启用 Turnstile，本地专用演练允许关闭它，自动测试另使用模拟 Siteverify 检查验证失败和重放行为。
 
 <details>
 <summary>本地 CLI 管理命令</summary>
@@ -265,13 +336,23 @@ npm run check
 
 ### 发布新版本
 
-日常更新时，在仓库根目录执行 `npm run check`，通过后提交并推送到 `main`。Cloudflare Workers Builds 会使用保存的构建变量重新生成生产配置并发布。已经初始化的 D1 和首位管理员只需保留原有数据，数据库结构有变更时使用与所发布版本匹配的数据库迁移方案。
+日常更新时，在仓库根目录执行 `npm run check`，通过后可使用 GitHub Desktop 提交并推送到 `main`。Cloudflare Workers Builds 会使用保存的构建变量重新生成生产配置并发布。已经初始化的 D1 和首位管理员只需保留原有数据，数据库结构有变更时使用与所发布版本匹配的数据库迁移方案。
+
+需要手动重新发布既有实例时，在 `auth/` 目录配置当前生产环境的 `D1_DATABASE_ID`、`AUTH_ORIGIN` 和 `TURNSTILE_SITE_KEY`，使用已有运行时 Secrets，执行构建预检和发布命令。
+
+```powershell
+npm run build:production
+npx wrangler deploy --config wrangler.production.jsonc
+```
+
+`auth/wrangler.production.jsonc` 由构建配置生成并受 `.gitignore` 保护。生产地址、资源 UUID 和运行时密钥通过 Cloudflare 配置维护，仓库文档和模板使用示例值。
 
 发布完成后，请确认 Worker 当前版本、正式域名、Git 提交及构建记录，并实际检查以下操作。
 
 - 认证中心页面和 Turnstile 正常加载。
 - 管理员可以邀请用户、登记和授权服务，普通用户无法访问管理功能。
-- 密码及通行密钥可以注册、登录和恢复，实际使用的认证方式通过验证。
+- 密码及通行密钥可以注册、登录和恢复，验证过期后可重新验证，Turnstile 完成后可继续操作。
+- 恢复密钥的生成时间、最新密钥的唯一有效性、PDF 下载和打印正常，头像上传压缩及跨应用读取正常。
 - 已授权用户能访问业务应用，未授权访问、错误凭据和无效 CSRF 请求被拒绝。
 - 停用服务、撤销授权和退出后，业务会话按预期失效。
 
@@ -282,15 +363,35 @@ npm run check
 | 正式域名显示占位页面 | Workers Deployments、Domains & Routes 以及当前发布版本 |
 | GitHub 自动构建失败 | Root directory 是否为 `auth`，Node 版本和四项构建变量是否齐全，Build 和 Deploy 命令是否正确 |
 | 页面无法登录或注册 | `DB` 绑定是否指向正确的已初始化 D1，Turnstile 是否为 Managed，主机名和两项运行时 Secret 是否匹配 |
+| 提示需要重新验证身份 | 安全设置的 5 分钟验证时限已到，点击 Toast 中的「重新验证」并继续原操作 |
+| 显示安全验证过期、失效或已使用 | 等待新的 Turnstile 验证完成后再次操作，核对 widget 主机名、Site Key、Secret 和 action |
+| 页面登录状态变化或超时 | 刷新页面，使用当前会话的 CSRF 表单重新操作 |
 | 首次注册邀请码无效 | D1 是否已导入 `seed.sql`，邀请码是否过期或已使用，密码注册的用户名是否与初始化时相同 |
-| 业务应用返回 401、403 或 503 | 应用登记、启停状态、用户授权、精确回调地址、`AUTH` Service Binding 和两项业务 Secrets |
+| 恢复密钥无法使用 | 在账号恢复入口使用最新的 25 位恢复密钥，核对该账号是否已再次生成密钥或完成恢复 |
+| 头像上传失败或业务页面无头像 | `AVATARS` 是否绑定私有 R2 存储桶，源图片格式和大小是否合规，业务 `/auth/avatar` 是否经过 SDK |
+| 业务应用返回 401 | 会话缺失、过期或已撤销，重新登录 |
+| 业务应用返回 403 | 服务是否启用、用户是否已获得应用授权，检查角色权限和 Origin/CSRF |
+| 业务应用返回 503 | 检查中心是否可用、`APP_SECRET` 是否匹配、`AUTH` Service Binding 是否指向同一账户内的命名入口 |
+| 授权后仍无法完成登录 | 核对 `APP_ID`、两个 HTTPS origin、精确的 `/auth/callback` 地址与业务 Worker 认证路由 |
 
 ### 数据与安全
 
-- 保留生产 D1 的备份和有效的 `PASSWORD_PEPPER` 备份，以便恢复账号数据。在处理已有数据时，避免再次执行首位管理员初始化 SQL。
+- 保留生产 D1、私有 R2 头像数据和有效的 `PASSWORD_PEPPER` 备份，以便恢复账号数据。头像对象按稳定用户 ID 存储在 `avatars/` 前缀下，恢复时保持身份记录与头像对象对应。在处理已有数据时，避免再次执行首位管理员初始化 SQL。
+- `auth/schema.sql` 定义当前完整数据库结构，用于新数据库初始化。既有数据库的结构检查及迁移需与目标版本配套，保留 `users`、`administrators`、应用登记、授权、登录凭据和头像对应关系。恢复密钥表只保存哈希、用户 ID 与 `generated_at`，`recovery_one_per_user` 唯一索引保证每个账号最多存在一条记录。
 - 生产环境的密码验证使用独立随机盐、5,000 次 PBKDF2-HMAC-SHA256 和独立服务端 HMAC 密钥。当前工作因子针对个人项目与 Workers Free CPU 预算设定，登录另有 Turnstile 和 IP/用户名限流。正式运行时请检查实际 CPU 时间和账号安全需求。[Workers CPU 限制](https://developers.cloudflare.com/workers/platform/limits/)
 - 认证中心独占身份数据库。应用密钥仅保存摘要，应用使用独立的 HTTPS Host-only Cookie。审计记录默认保留 30 天，每小时限量清理过期记录。
 - 生产环境的登录、注册、恢复、修改密码、添加通行密钥和全设备退出均受 Turnstile 保护。服务端验证 hostname、action 和 token 的一次性使用。
+
+可在 D1 控制台用下列只读 SQL 核对恢复密钥表及其约束。
+
+```sql
+PRAGMA table_info(recovery);
+PRAGMA index_list(recovery);
+SELECT COUNT(*) AS invalid_generated_at FROM recovery WHERE generated_at IS NULL OR generated_at <= 0;
+SELECT uid, COUNT(*) AS total FROM recovery GROUP BY uid HAVING COUNT(*) > 1;
+```
+
+当前结构包含 `generated_at` 字段和 `recovery_one_per_user` 唯一索引。无效生成时间的数量应为 0，重复记录查询应返回空结果。
 
 后续需要增加全局管理员时，应先由受信任的 D1 操作者核实目标用户的稳定 ID，再操作 `administrators` 表。应用角色和全局管理身份分别维护。
 
@@ -315,6 +416,9 @@ DELETE FROM administrators WHERE uid = '<已核验的用户 ID>';
 auth/                  认证中心 Worker、账户页面和 D1 数据库
   src/                 认证、RPC、管理与页面模板
     assets/            浏览器脚本、恢复密钥 PDF 生成器和样式
+    layout.js          通用页面、登录界面、账号导航与恢复密钥模板
+    web.js             页面路由、验证流程、账号设置和会话管理
+    management.js      服务管理界面与管理操作
   schema.sql           数据库表和索引
   prepare-production.js  生产初始化及首次邀请
   configure-build.js     从构建变量生成生产配置
@@ -329,7 +433,7 @@ tests/                 SDK、RPC 契约和端到端测试
 .github/workflows/     GitHub CI
 ```
 
-认证中心的主要入口位于 [auth/src/1017key.js](auth/src/1017key.js)，业务 SDK 位于 [sdk/1017k.js](sdk/1017k.js)，账号 UI 组件位于 [sdk/1017k-ui.js](sdk/1017k-ui.js)。协议及安全行为由 [v1 RPC 契约](#v1-rpc-契约) 和现有测试共同定义。修改 SDK 或 UI 对外行为时，应同步对应的类型声明、[SDK 开发规范](sdk/readme.md)和回归测试。接入手册中的 `<!-- worker-example -->` 标记供端到端测试执行完整示例。
+认证中心的主要入口位于 [auth/src/1017key.js](auth/src/1017key.js)，业务 SDK 位于 [sdk/1017k.js](sdk/1017k.js)，账号 UI 组件位于 [sdk/1017k-ui.js](sdk/1017k-ui.js)。认证中心网页设计与交互脚本随仓库保存于 `auth/src/layout.js`、`auth/src/web.js`、`auth/src/management.js`、`auth/src/assets/style.txt` 和 `auth/src/assets/browser.txt`。协议及安全行为由 [v1 RPC 契约](#v1-rpc-契约) 和现有测试共同定义。修改 SDK 或 UI 对外行为时，应同步对应的类型声明、[SDK 开发规范](sdk/readme.md)和回归测试。接入手册中的 `<!-- worker-example -->` 标记供端到端测试执行完整示例。
 
 ## v1 RPC 契约
 
