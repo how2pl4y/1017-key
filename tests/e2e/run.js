@@ -41,6 +41,7 @@ try {
     deep = pan + "/files/a?q=1";
   await loginLayout(p, key);
   await p.goto(deep);
+  assert.match(await p.locator("#auth-description").textContent(), /1017Pan/);
   await p.getByText("取消授权").click();
   assert.equal(new URL(p.url()).pathname, "/auth/callback");
   await p.goto(pan + "/");
@@ -48,6 +49,7 @@ try {
   await p.waitForURL((u) => u.pathname === "/authorize");
   await p.getByText("取消授权").click();
   await p.goto(deep);
+  await p.locator("#auth-login-actions [data-auth-mode=register]").click();
   await p.fill("[name=invite]", " " + invite + " ");
   await p.selectOption("[name=attachment]", "platform");
   await p.evaluate(() => {
@@ -394,6 +396,7 @@ try {
   const lost = await open();
   const rp = lost.p;
   await rp.goto(deep);
+  await rp.locator("#auth-login-actions [data-auth-mode=recover]").click();
   await rp.fill("[name=invite]", recovery.toLowerCase().replaceAll("-", " "));
   await rp.click("[data-action=register]");
   await rp.waitForSelector("#continue:visible");

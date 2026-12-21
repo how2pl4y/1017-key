@@ -21,6 +21,10 @@ export function layout(body, status, view, logout = "") {
   const result = view === "result";
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>1017K 统一通行证</title><link rel="stylesheet" href="/key.css"><script src="/key.js" defer></script></head><body class="${view}"><header>${brand}${logout || '<span class="header-status">' + icon("lock") + " 账号与安全</span>"}</header><main>${result ? '<div class="symbol' + (status >= 400 ? " warning" : "") + '">' + icon(status >= 400 ? "lock" : "security") + "</div>" : ""}${body}</main><footer>1017K 统一通行证</footer><div id="toast" class="toast"><span class="toast-icon" aria-hidden="true"></span><div class="toast-body"><output aria-live="polite" aria-atomic="true"></output><a id="toast-reverify" href="/login?next=security" hidden>重新验证</a></div><button id="toast-dismiss" type="button" aria-label="关闭提示" hidden>×</button></div></body></html>`;
 }
+export function passwordField(name, label, autocomplete, placeholder = "") {
+  return `<label for="${name}">${label}</label><div class="password-field"><input id="${name}" name="${name}" type="password" autocomplete="${autocomplete}" minlength="6" maxlength="36" placeholder="${placeholder}"><button type="button" class="password-toggle" data-password-toggle="${name}" data-password-label="${label}" aria-label="显示${label}" aria-pressed="false">显示</button></div>`;
+}
+
 export function loginPanel({
   cancel,
   hidden,
@@ -28,24 +32,49 @@ export function loginPanel({
   button,
   newPasswordFields,
   href,
+  appName = "",
+  username = "",
+  reverify = false,
 }) {
-  return `<aside class="auth-intro"><div class="intro-mark" aria-hidden="true">${icon("key")}</div><h1>一个账号，<br>轻松连接所有应用</h1><p>使用你的统一通行证访问已授权的服务，并在同一处管理账号和登录方式。</p><div class="intro-security">${icon("security")}<div><b>安全登录</b><small>通行密钥的生物识别信息保留在你的设备上。</small></div></div></aside>
-<section class="signin"><h2>登录 1017K 统一通行证</h2>${hidden}
-<div class="auth-methods"><form action="/password" method="post" data-password-login>
-<label>用户名<input name="username" autocomplete="username" maxlength="128" autocapitalize="none" spellcheck="false"></label>
-<label>密码<input name="password" type="password" autocomplete="current-password" minlength="6" maxlength="36"></label>
-${widget}<button type="submit" data-action="password-login">使用密码登录</button>
-</form>
-${button("login", icon("key") + "使用通行密钥登录")}</div>
-<div class="rule">首次注册或恢复账号</div><div class="enrollment">
-<label>邀请码或恢复密钥<input name="invite" type="password" placeholder="粘贴邀请码或恢复密钥" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="code-help"></label>
-<p id="code-help">恢复账号时，输入最新的恢复密钥，再设置新密码或创建通行密钥。恢复成功后原登录凭据失效，所有旧会话结束。</p>
-<details><summary>设置密码</summary>
-<label>用户名（恢复账号可留空）<input name="register-username" autocomplete="username" maxlength="128" autocapitalize="none" spellcheck="false" placeholder="首次注册请填写指定用户名"></label>
-${newPasswordFields}<p>密码长度为 6–18 个字符。</p>${button("password-register", "注册或重置密码")}</details>
-<details class="passkey-registration" open><summary>创建通行密钥</summary>
-<label>保存位置<select name="attachment"><option value="">由浏览器选择</option><option value="platform">此设备（Windows Hello 等）</option><option value="cross-platform">手机或外部安全密钥</option></select></label>
-${button("register", "创建通行密钥" + icon("arrow"))}</details></div>${cancel}
+  const title = reverify ? "重新验证身份" : "登录 1017K 统一通行证";
+  const description = appName
+    ? "登录后继续访问 " + escapeHtml(appName)
+    : reverify
+      ? "验证当前账号后继续修改安全设置。"
+      : "输入用户名和密码，或直接使用通行密钥。";
+  return `<aside class="auth-intro"><div class="intro-mark" aria-hidden="true">${icon("key")}</div><h1>一个账号，<br>连接你的所有应用</h1><p>登录后访问你有权限使用的服务，统一管理账号和安全设置。</p><div class="intro-security">${icon("security")}<div><b>安全登录</b><small>通行密钥的生物识别信息保留在你的设备上。</small></div></div></aside>
+<section class="signin"><h2 id="auth-title">${title}</h2><p id="auth-description" class="auth-description">${description}</p>${hidden}
+<div id="auth-flow">
+<div id="auth-login-fields"><form id="password-login-form" action="/password" method="post" data-password-login>
+<label>用户名<input name="username" autocomplete="username" maxlength="128" autocapitalize="none" spellcheck="false" placeholder="输入用户名" value="${escapeHtml(username)}"></label>
+${passwordField("password", "密码", "current-password", "输入密码")}
+</form></div>
+<div id="auth-enroll-fields" hidden>
+<label for="enrollment-code" id="enrollment-code-label">邀请码</label>
+<div class="password-field"><input id="enrollment-code" name="invite" type="password" aria-describedby="enrollment-help" maxlength="256" placeholder="粘贴管理员提供的邀请码" autocomplete="off" autocapitalize="none" spellcheck="false"><button type="button" class="password-toggle" data-password-toggle="enrollment-code" data-password-label="邀请码或恢复密钥" aria-label="显示邀请码或恢复密钥" aria-pressed="false">显示</button></div>
+<p id="enrollment-help" class="field-help">邀请码由管理员提供，有效期为 24 小时。</p>
+<div class="method-label">选择登录方式</div><div class="method-picker" role="group" aria-label="选择登录方式">
+<button type="button" data-enroll-method="passkey" aria-pressed="true">${icon("key")} 通行密钥</button>
+<button type="button" data-enroll-method="password" aria-pressed="false">${icon("lock")} 密码</button>
+</div>
+<div id="enroll-passkey-fields" class="enroll-method-fields"><p class="field-help">可使用设备上的 PIN、指纹或面容，也可以使用手机或安全密钥。</p>
+<label>保存位置<select name="attachment"><option value="">由浏览器选择（推荐）</option><option value="platform">此设备（Windows Hello 等）</option><option value="cross-platform">手机或外部安全密钥</option></select></label></div>
+<form id="password-enroll-form" method="post" action="/password" data-password-enroll hidden>
+<label id="enroll-username-label">用户名<input name="register-username" autocomplete="username" maxlength="128" autocapitalize="none" spellcheck="false" placeholder="管理员指定的用户名"></label>
+${newPasswordFields}<p class="field-help">密码长度为 6–18 个字符。</p></form>
+</div>
+<div class="auth-verification">${widget}</div>
+<div id="auth-login-actions" class="auth-actions">
+<button type="submit" form="password-login-form" data-action="password-login">登录</button>
+<div class="auth-divider">或</div>
+${button("login", icon("key") + " 使用通行密钥登录")}
+<div class="auth-links"><button type="button" data-auth-mode="register">注册账号</button><button type="button" data-auth-mode="recover">忘记密码或恢复账号</button></div>
+</div>
+<div id="auth-enroll-actions" class="auth-actions" hidden>
+${button("register", "创建通行密钥" + icon("arrow"))}
+<button type="submit" form="password-enroll-form" data-action="password-register" hidden>创建账号</button>
+<div class="auth-links"><button type="button" data-auth-mode="login">返回登录</button><button type="button" data-auth-mode="recover" id="auth-switch-enrollment">使用恢复密钥</button></div>
+</div></div>${cancel}
 ${recoveryPanel(href)}</section>`;
 }
 export function recoveryPanel(href) {
@@ -82,14 +111,22 @@ export function accountHead(p, name, administrator = false, hasAvatar = false) {
     apps: "应用授权",
   };
   if (administrator) sections.admin = "服务管理";
+  const descriptions = {
+    profile: "管理你的账号信息和头像。",
+    security: "管理登录方式、恢复密钥以及已登录的设备。",
+    apps: "查看你的应用访问权限。",
+    admin: "管理接入服务、用户邀请和应用权限。",
+  };
   const current = p.split("/").pop();
   const active = Object.hasOwn(sections, current) ? current : "profile";
-  return `<nav aria-label="账号设置"><div class="identity">${portrait(name, hasAvatar)}<b>@${escapeHtml(name)}</b></div>${Object.entries(
+  return `<nav aria-label="账号设置"><div class="identity">${portrait(name, hasAvatar)}<div><b>@${escapeHtml(name)}</b><small>${administrator ? "管理员" : "个人账号"}</small></div></div>${Object.entries(
     sections,
   )
     .map(
       ([id, label]) =>
         `<a href="/account/${id}" ${active === id ? 'aria-current="page"' : ""}>${icon(id)}<span>${label}</span></a>`,
     )
-    .join("")}</nav><section><h1>${sections[active]}</h1>`;
+    .join(
+      "",
+    )}</nav><section><div class="page-heading"><h1>${sections[active]}</h1><p>${descriptions[active]}</p></div>`;
 }

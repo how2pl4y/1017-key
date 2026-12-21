@@ -3,6 +3,7 @@ import {
   layout,
   accountHead,
   loginPanel,
+  passwordField,
   portrait,
   icon,
   recoveryPanel,
@@ -372,9 +373,14 @@ export default {
       }
       const logoutForm = form("/account/logout", "退出登录");
       const newPasswordFields =
-        '<label>新密码<input name="new-password" type="password" autocomplete="new-password" minlength="6" maxlength="36" placeholder="6–18 个字符"></label>' +
-        '<label>确认密码<input name="confirm-password" type="password" autocomplete="new-password" minlength="6" maxlength="36"></label>';
-      function login(next) {
+        passwordField("new-password", "新密码", "new-password", "6–18 个字符") +
+        passwordField(
+          "confirm-password",
+          "确认密码",
+          "new-password",
+          "再次输入密码",
+        );
+      function login(next, appName = "") {
         const cancel = next.startsWith("/resume?")
           ? '<p><a href="' + esc(next) + '&amp;cancel=1">取消授权</a></p>'
           : "";
@@ -386,6 +392,9 @@ export default {
             newPasswordFields,
             button,
             href: esc(next),
+            appName,
+            username: me?.username || "",
+            reverify: next === "/account/security" && !!me,
           }),
           200,
           "login",
@@ -434,7 +443,7 @@ export default {
             JSON.stringify({ browser, url: u.pathname + u.search }),
             t + 300,
           );
-          return login("/resume?t=" + ticket);
+          return login("/resume?t=" + ticket, app.name);
         }
         if (
           !(await one(
@@ -840,9 +849,28 @@ export default {
           "/account/apps",
         ].includes(p)
       ) {
-        if (!me) return login(p);
+        if (!me) {
+          need(!post, "forbidden");
+          return login(p);
+        }
         const uid = me.uid;
         if (post) {
+          // Application authorizations are read-only for ordinary accounts.
+          if (p === "/account/apps" || Object.hasOwn(body, "app")) {
+            need(
+              p === "/account/apps" &&
+                me.administrator &&
+                typeof body.app === "string" &&
+                /^[a-z][a-z0-9-]{0,31}$/.test(body.app),
+              "forbidden",
+            );
+            await run(
+              "DELETE FROM sessions WHERE app=? AND master IN (SELECT hash FROM masters WHERE uid=?)",
+              body.app,
+              uid,
+            );
+            return go(p);
+          }
           if (body.device) {
             await run(
               "DELETE FROM masters WHERE uid=? AND device=?",
@@ -850,13 +878,7 @@ export default {
               body.device,
             );
             return go("/account/security#devices");
-          } else if (body.app)
-            await run(
-              "DELETE FROM sessions WHERE app=? AND master IN (SELECT hash FROM masters WHERE uid=?)",
-              body.app,
-              uid,
-            );
-          else {
+          } else {
             need(me.recent > t - 300, "forbidden");
             if (body.key)
               need(
@@ -878,42 +900,58 @@ export default {
         const avatar = !!(await avatarVersion(env.AVATARS, uid));
         let content = accountHead(p, me.username, !!me.administrator, avatar);
         const list = async (query) => (await q(query, uid).all()).results;
+        const rowDetails = (title, note) =>
+          "<div><b>" +
+          esc(title) +
+          "</b><small>" +
+          esc(note) +
+          "</small></div>";
         const row = (title, note, key, value, label) =>
           form(
             p,
             label,
-            "<div><b>" +
-              esc(title) +
-              "</b><small>" +
-              esc(note) +
-              '</small></div><input type=hidden name="' +
+            rowDetails(title, note) +
+              '<input type=hidden name="' +
               key +
               '" value="' +
               esc(value) +
               '">',
           );
         if (p.endsWith("security")) {
+          const keys = await list("SELECT id FROM keys WHERE uid=?");
+          const verified = me.recent > t - 300;
           content +=
             hidden +
-            widget("security") +
             '<div class="verification-card">' +
             icon("security") +
-            '<div><b>身份验证</b><small>修改登录方式前，需要在 5 分钟内完成身份验证。</small></div><a href="/login?next=security">重新验证</a></div>' +
-            '<h2>用户名密码</h2><div class="settings-group"><p>' +
-            (me.hasPassword ? "已设置密码。" : "尚未设置密码。") +
-            " 设置新密码后将退出其他设备。</p>" +
+            '<div><b id="verification-status" data-remaining="' +
+            Math.max(0, me.recent + 300 - t) +
+            '">' +
+            (verified ? "身份验证有效" : "需要重新验证身份") +
+            '</b><small>修改登录方式或恢复密钥前，请确认你的身份。</small></div><a href="/login?next=security">重新验证</a></div>' +
+            '<div class="security-shortcuts" aria-label="安全设置快捷入口"><a href="#password-method">密码</a><a href="#passkeys">通行密钥</a><a href="#recovery-key">恢复密钥</a><a href="#devices">设备管理</a></div>' +
+            widget("security") +
+            '<h2 id="password-method">用户名密码</h2><div class="settings-group"><div class="settings-status"><b>' +
+            (me.hasPassword ? "已设置密码" : "尚未设置密码") +
+            '</b><small>用于通过用户名和密码登录。</small></div><details class="settings-editor" id="password-editor"><summary>' +
+            (me.hasPassword ? "修改登录密码" : "设置登录密码") +
+            "</summary><p>设置新密码后将退出其他设备。</p>" +
             newPasswordFields +
             button(
               "password-change",
               me.hasPassword ? "更新密码" : "设置密码",
             ) +
-            '</div><h2>通行密钥</h2><div class="settings-group">' +
-            button("add", "添加通行密钥");
-          const keys = await list("SELECT id FROM keys WHERE uid=?");
+            '</details></div><h2 id="passkeys">通行密钥</h2><div class="settings-group"><div class="settings-action"><div class="settings-status"><b>' +
+            (keys.length
+              ? "已添加 " + keys.length + " 个通行密钥"
+              : "尚未添加通行密钥") +
+            "</b><small>使用指纹、面容、PIN 或安全密钥登录。</small></div>" +
+            button("add", "添加通行密钥") +
+            "</div>";
           for (const k of keys)
             content +=
               keys.length === 1 && !me.hasPassword
-                ? "<p>已登记 1 个通行密钥。添加新密钥后才能移除当前密钥。</p>"
+                ? "<p>添加另一种登录方式后，即可移除此通行密钥。</p>"
                 : row("通行密钥", k.id.slice(0, 8), "key", k.id, "移除");
           const generated = await one(
             "SELECT generated_at FROM recovery WHERE uid=? AND generated_at>0",
@@ -922,7 +960,7 @@ export default {
           const generatedTime =
             generated && new Date(generated.generated_at * 1000).toISOString();
           content +=
-            '</div><h2>恢复密钥</h2><div class="settings-group"><dl><dt>上一次生成时间</dt><dd>' +
+            '</div><h2 id="recovery-key">恢复密钥</h2><div class="settings-group"><div class="settings-action"><div><dl><dt>上一次生成时间</dt><dd>' +
             (generatedTime
               ? '<time datetime="' +
                 generatedTime +
@@ -930,9 +968,9 @@ export default {
                 generatedTime.slice(0, 19).replace("T", " ") +
                 " UTC</time>"
               : "尚未生成") +
-            "</dd></dl><p>恢复密钥无有效期限，每个账号仅最新生成的一把密钥有效。请妥善离线保存。</p>" +
+            "</dd></dl><small>仅最新生成的密钥有效，无有效期限。</small></div>" +
             button("recovery-generate", "生成新的恢复密钥") +
-            "</div>" +
+            "</div></div>" +
             recoveryPanel("/account/security");
           content +=
             '<h2 id="devices">设备管理</h2><p>注销后，该设备上的应用会在下一次校验时要求重新登录。</p><div class="settings-group device-list">';
@@ -954,23 +992,62 @@ export default {
           content += "</div>";
         } else if (p.endsWith("apps")) {
           const apps = await list(
-            "SELECT app,role,name FROM grants JOIN apps ON apps.id=app WHERE uid=? ORDER BY name",
+            "SELECT app,role,permissions,name,enabled,url FROM grants JOIN apps ON apps.id=app WHERE uid=? ORDER BY name",
           );
           content +=
             "<p>" +
             (apps.length
-              ? "退出应用会结束该应用在所有设备上的会话，保留访问权限。"
+              ? me.administrator
+                ? "退出应用会结束该应用在所有设备上的会话，保留访问权限。"
+                : "查看管理员已授予你的应用、角色和权限。"
               : "暂无已授权应用。") +
             "</p>";
           if (apps.length) content += '<div class="settings-group app-list">';
-          for (const a of apps)
-            content += row(
-              a.name,
-              "角色 · " + a.role,
-              "app",
-              a.app,
-              "退出应用",
-            );
+          else
+            content +=
+              '<div class="settings-group empty-state">' +
+              icon("apps") +
+              "<b>等待管理员授权</b></div>";
+          for (const a of apps) {
+            const permissions = JSON.parse(a.permissions);
+            const note =
+              "角色 · " +
+              a.role +
+              "　权限 · " +
+              (permissions.length ? permissions.join(", ") : "无");
+            const details =
+              '<div class="app-info"><span class="app-mark">' +
+              icon("apps") +
+              "</span><div><b>" +
+              esc(a.name) +
+              "</b><small>" +
+              esc(note) +
+              '</small><span class="service-status' +
+              (a.enabled ? " enabled" : "") +
+              '">' +
+              (a.enabled ? "已启用" : "已停用") +
+              "</span></div></div>";
+            const launch = a.enabled
+              ? '<a class="app-launch" href="' +
+                esc(a.url) +
+                '" aria-label="打开 ' +
+                esc(a.name) +
+                '">打开应用 ' +
+                icon("arrow") +
+                "</a>"
+              : "";
+            content += me.administrator
+              ? form(
+                  p,
+                  "退出应用",
+                  details +
+                    launch +
+                    '<input type="hidden" name="app" value="' +
+                    esc(a.app) +
+                    '">',
+                )
+              : '<div class="app-authorization">' + details + launch + "</div>";
+          }
           if (apps.length) content += "</div>";
         } else
           content +=
@@ -981,11 +1058,15 @@ export default {
             "</dd></dl></div>" +
             '<form data-avatar method="post" action="/account/avatar" enctype="multipart/form-data">' +
             hidden +
-            '<label>头像<input name="avatar" type="file" accept="image/png,image/jpeg,image/webp" required aria-describedby="avatar-help"><small id="avatar-help">支持 PNG、JPG、WebP，原图最大 20 MB。上传时自动缩小至最长边 384 像素以内，并压缩至 128 KB 以内。</small></label>' +
+            '<label>更换头像<input name="avatar" type="file" accept="image/png,image/jpeg,image/webp" required aria-describedby="avatar-help"><small id="avatar-help">支持 PNG、JPG、WebP（最大 20 MB），上传时自动压缩。</small></label>' +
             '<button type="submit">上传头像</button></form>' +
             (avatar ? form("/account/avatar/remove", "删除头像") : "") +
             "</div>" +
-            '<a class="profile-security" href="/account/security">管理登录方式 →</a>';
+            '<a class="profile-security" href="/account/security">' +
+            icon("security") +
+            "<div><b>安全设置</b><small>密码、通行密钥、恢复密钥和已登录设备</small></div>" +
+            icon("arrow") +
+            "</a>";
         return page(content + "</section>", 200, "account", logoutForm);
       }
       return page("页面不存在", 404);

@@ -44,12 +44,20 @@ async function open() {
 }
 const api = async (page) => (await page.goto(pan + "/auth/me")).status();
 async function register(page, code, password, user = username) {
+  const recovering = recoveryPattern.test(code);
+  await page
+    .locator(
+      "#auth-login-actions [data-auth-mode=" +
+        (recovering ? "recover" : "register") +
+        "]",
+    )
+    .click();
   await page.locator("[name=invite]").fill(code);
-  await page.locator("summary").filter({ hasText: "设置密码" }).click();
-  await page.locator("[name=register-username]").fill(user);
+  await page.locator("[data-enroll-method=password]").click();
+  if (!recovering) await page.locator("[name=register-username]").fill(user);
   await page.locator("[name=new-password]").fill(password);
   await page.locator("[name=confirm-password]").fill(password);
-  await page.locator("[data-action=password-register]").click();
+  await page.locator("[name=confirm-password]").press("Enter");
   await page.locator("#continue:visible").waitFor();
   const recovery = await page.locator("#recovery-code").inputValue();
   assert.match(recovery, recoveryPattern);
@@ -63,7 +71,7 @@ async function login(page, password, success = true) {
   await page.locator("[name=username]").fill(username);
   await page.locator("[name=password]").fill(password);
   const token = await page.evaluate(() => window.__token);
-  await page.locator("[data-action=password-login]").click();
+  await page.locator("[name=password]").press("Enter");
   if (success) await page.waitForURL(deep);
   else {
     await page
@@ -199,6 +207,7 @@ try {
   const inviteForm = page
     .locator("form")
     .filter({ has: page.getByRole("button", { name: "创建邀请码" }) });
+  await page.locator(".admin-invite > summary").click();
   await inviteForm.locator("[name=username]").fill("普通用户");
   await inviteForm.getByRole("button", { name: "创建邀请码" }).click();
   const memberInvite = await page.locator("input[readonly]").inputValue();
@@ -213,6 +222,7 @@ try {
   const service = page
     .locator("article.service")
     .filter({ hasText: "1017Pan" });
+  await service.locator(".grant-editor > summary").click();
   await service
     .locator("input[name=username]:not([type=hidden])")
     .fill("普通用户");
@@ -269,6 +279,7 @@ try {
 
   await other.goto(key + "/account/security");
   await other.waitForFunction(() => !!window.__token);
+  await other.locator("#password-editor > summary").click();
   await other.locator("[name=new-password]").fill(secondPassword);
   await other.locator("[name=confirm-password]").fill(secondPassword);
   const changed = other.waitForResponse(
@@ -362,8 +373,9 @@ try {
   const { page: replay } = await open();
   await replay.goto(deep);
   await replay.waitForFunction(() => !!window.__token);
+  await replay.locator("#auth-login-actions [data-auth-mode=recover]").click();
   await replay.locator("[name=invite]").fill(recovery);
-  await replay.locator("summary").filter({ hasText: "设置密码" }).click();
+  await replay.locator("[data-enroll-method=password]").click();
   await replay.locator("[name=new-password]").fill(restoredPassword);
   await replay.locator("[name=confirm-password]").fill(restoredPassword);
   await replay.locator("[data-action=password-register]").click();
@@ -418,6 +430,11 @@ try {
   await notification.getByRole("link", { name: "重新验证" }).click();
   if (previousViewport) await other.setViewportSize(previousViewport);
   await other.waitForFunction(() => !!window.__token);
+  assert.equal(
+    await other.locator("#auth-title").textContent(),
+    "重新验证身份",
+  );
+  assert.equal(await other.locator("[name=username]").inputValue(), username);
   await other.locator("[name=username]").fill(username);
   await other.locator("[name=password]").fill(restoredPassword);
   await other.locator("[data-action=password-login]").click();
@@ -517,6 +534,7 @@ try {
   await l.db.prepare("DELETE FROM limits").run();
   await other.goto(key + "/login");
   await other.waitForFunction(() => !!window.__token);
+  await other.locator("#auth-login-actions [data-auth-mode=recover]").click();
   await other.locator("[name=invite]").fill(replacementRecovery);
   await other.locator("[data-action=register]").click();
   await other.locator("#recovery-code:visible").waitFor();

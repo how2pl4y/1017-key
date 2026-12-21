@@ -21,6 +21,7 @@ export async function loginLayout(page, key) {
   await page.setViewportSize({ width: 1180, height: 820 });
   await page.emulateMedia({ colorScheme: "light" });
   assert.equal(await page.locator("input[name=invite]").inputValue(), "");
+  assert.equal(await page.locator("#auth-enroll-fields").isVisible(), false);
   assert.equal(await page.locator("aside").isVisible(), true);
   await page.screenshot({ path: out + "/login.png", fullPage: true });
   await page.keyboard.press("Tab");
@@ -33,6 +34,52 @@ export async function loginLayout(page, key) {
     fullPage: true,
     animations: "disabled",
   });
+  await page.locator("[name=password]").fill("example-password");
+  await page.locator("[data-password-toggle=password]").click();
+  assert.equal(
+    await page.locator("[name=password]").getAttribute("type"),
+    "text",
+  );
+  await page.locator("[data-password-toggle=password]").click();
+  assert.equal(
+    await page.locator("[name=password]").getAttribute("type"),
+    "password",
+  );
+
+  await page.locator("#auth-login-actions [data-auth-mode=register]").click();
+  assert.equal(await page.locator("#auth-title").textContent(), "注册账号");
+  assert(await page.locator("[data-action=register]").isVisible());
+  assert.equal(await page.locator("[name=password]").inputValue(), "");
+  await page.locator("[data-enroll-method=password]").click();
+  assert(await page.locator("[name=register-username]").isVisible());
+  assert(await page.locator("[data-action=password-register]").isVisible());
+  await fit(page);
+  await page.locator("[name=invite]").fill("ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2");
+  await page.locator("[name=register-username]").fill("测试用户");
+  await page.locator("[name=new-password]").fill("example-password");
+  await page.locator("[name=confirm-password]").fill("example-password");
+  await page.locator("[data-action=password-register]").click();
+  await page
+    .locator("#toast output")
+    .filter({ hasText: "这是恢复密钥" })
+    .waitFor();
+  await page.locator("#auth-switch-enrollment").click();
+  assert.equal(await page.locator("#auth-title").textContent(), "恢复账号");
+  assert.equal(
+    await page.locator("[name=invite]").inputValue(),
+    "ABCDE-FGHJK-LMNPQ-RSTUV-WXYZ2",
+  );
+  assert(!(await page.locator("[name=register-username]").isVisible()));
+  assert.equal(await page.locator("[name=new-password]").inputValue(), "");
+  await fit(page);
+  await page.screenshot({
+    path: out + "/recovery-entry-dark.png",
+    fullPage: true,
+    animations: "disabled",
+  });
+  await page.locator("#auth-enroll-actions [data-auth-mode=login]").click();
+  assert(await page.locator("[name=username]").isVisible());
+  assert.equal(await page.locator("[name=invite]").inputValue(), "");
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 1180, height: 820 });
 }
@@ -54,6 +101,17 @@ export async function settingsLayout(page, key) {
     );
     if (route === "security") {
       await page.getByRole("heading", { name: "设备管理" }).waitFor();
+      assert(await page.locator("#verification-status").isVisible());
+      assert(
+        !(await page
+          .locator("#password-editor [name=new-password]")
+          .isVisible()),
+      );
+      await page.locator("#password-editor > summary").click();
+      assert(
+        await page.locator("#password-editor [name=new-password]").isVisible(),
+      );
+      await page.locator("#password-editor > summary").click();
       await page.getByText("当前浏览器", { exact: true }).waitFor();
       assert(await page.getByRole("button", { name: "注销设备" }).isVisible());
     }

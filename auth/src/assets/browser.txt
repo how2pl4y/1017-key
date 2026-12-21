@@ -21,6 +21,18 @@ function showToast(message, kind = "error", reverify = false) {
     toastTimer = setTimeout(dismissToast, kind === "error" ? 10000 : 5000);
 }
 toastDismiss.onclick = dismissToast;
+const verificationStatus = $("#verification-status");
+if (verificationStatus) {
+  const remaining = Number(verificationStatus.dataset.remaining) * 1000;
+  const deadline = Date.now() + remaining;
+  const expire = () => {
+    if (Date.now() >= deadline)
+      verificationStatus.textContent = "需要重新验证身份";
+  };
+  setTimeout(expire, remaining);
+  document.addEventListener("visibilitychange", expire);
+}
+
 document.addEventListener(
   "invalid",
   (event) => {
@@ -35,6 +47,111 @@ document.addEventListener(
 
 let active = false;
 const controls = [...document.querySelectorAll("[data-action]")];
+const flowControls = [
+  ...document.querySelectorAll("[data-auth-mode], [data-enroll-method]"),
+];
+const passwordToggles = [
+  ...document.querySelectorAll("[data-password-toggle]"),
+];
+function setPasswordVisible(toggle, visible) {
+  const input = document.getElementById(toggle.dataset.passwordToggle);
+  input.type = visible ? "text" : "password";
+  toggle.textContent = visible ? "隐藏" : "显示";
+  toggle.setAttribute("aria-pressed", String(visible));
+  toggle.setAttribute(
+    "aria-label",
+    (visible ? "隐藏" : "显示") + toggle.dataset.passwordLabel,
+  );
+}
+for (const toggle of passwordToggles)
+  toggle.onclick = () =>
+    setPasswordVisible(toggle, toggle.getAttribute("aria-pressed") !== "true");
+
+let authMode = "login";
+if ($("#auth-flow")) {
+  const title = $("#auth-title"),
+    description = $("#auth-description"),
+    loginTitle = title.textContent,
+    loginDescription = description.textContent,
+    inviteField = $("#enrollment-code"),
+    usernameField = $("[name=register-username]"),
+    switchEnrollment = $("#auth-switch-enrollment"),
+    methodButtons = [...document.querySelectorAll("[data-enroll-method]")];
+  let method = "passkey";
+  function clearNewPasswords() {
+    for (const name of ["new-password", "confirm-password"]) {
+      $("[name=" + name + "]").value = "";
+      setPasswordVisible($("[data-password-toggle=" + name + "]"), false);
+    }
+  }
+  function chooseMethod(next, focus = false) {
+    method = next;
+    const password = method === "password";
+    $("#enroll-passkey-fields").hidden = password;
+    $("#password-enroll-form").hidden = !password;
+    $("[data-action=register]").hidden = password;
+    $("[data-action=password-register]").hidden = !password;
+    for (const button of methodButtons)
+      button.setAttribute(
+        "aria-pressed",
+        String(button.dataset.enrollMethod === method),
+      );
+    if (!password) clearNewPasswords();
+    if (focus && password)
+      (!inviteField.value
+        ? inviteField
+        : authMode === "register"
+          ? usernameField
+          : $("[name=new-password]")
+      ).focus();
+  }
+  function chooseMode(next) {
+    if (active || next === authMode) return;
+    const fromLogin = authMode === "login";
+    authMode = next;
+    const login = next === "login",
+      recover = next === "recover";
+    $("[name=password]").value = "";
+    setPasswordVisible($("[data-password-toggle=password]"), false);
+    clearNewPasswords();
+    usernameField.value = "";
+    if (login || fromLogin) inviteField.value = "";
+    setPasswordVisible($("[data-password-toggle=enrollment-code]"), false);
+
+    title.textContent = login ? loginTitle : recover ? "恢复账号" : "注册账号";
+    description.textContent = login
+      ? loginDescription
+      : recover
+        ? "使用你保存的恢复密钥设置新的登录方式。"
+        : "使用管理员发放的一次性邀请码创建账号。";
+    $("#auth-login-fields").hidden = $("#auth-login-actions").hidden = !login;
+    $("#auth-enroll-fields").hidden = $("#auth-enroll-actions").hidden = login;
+    $("#enrollment-code-label").textContent = recover ? "恢复密钥" : "邀请码";
+    inviteField.placeholder = recover
+      ? "输入 25 位恢复密钥"
+      : "粘贴管理员提供的邀请码";
+    inviteField.autocapitalize = recover ? "characters" : "none";
+    $("#enrollment-help").textContent = recover
+      ? "恢复账号后原登录方式失效，所有设备将退出登录。"
+      : "邀请码由管理员提供，有效期为 24 小时。";
+    $("#enroll-username-label").hidden = usernameField.disabled = recover;
+    $("[data-action=password-register]").textContent = recover
+      ? "恢复账号"
+      : "创建账号";
+    switchEnrollment.dataset.authMode = recover ? "register" : "recover";
+    switchEnrollment.textContent = recover ? "使用邀请码" : "使用恢复密钥";
+    if (!login) chooseMethod(fromLogin ? "passkey" : method);
+    dismissToast();
+    (login ? $("[name=username]") : inviteField).focus();
+  }
+  for (const button of document.querySelectorAll("[data-auth-mode]"))
+    button.onclick = () => chooseMode(button.dataset.authMode);
+  for (const button of methodButtons)
+    button.onclick = () => {
+      if (!active) chooseMethod(button.dataset.enrollMethod, true);
+    };
+}
+
 const widget = $("[data-turnstile-sitekey]");
 let widgetId;
 window.on1017TurnstileReady = () => {
@@ -87,13 +204,36 @@ for (const b of controls)
       )?.trim(),
       password = value(newPassword ? "new-password" : "password"),
       confirm = value("confirm-password");
-    if (enroll && !invite) {
-      showToast("请输入完整的邀请码或恢复密钥。");
-      return;
+    if (enroll) {
+      const compact = (invite || "").replace(/\s/g, "");
+      const format = /^[A-Za-z0-9_-]{43}$/.test(compact)
+        ? "register"
+        : /^[A-HJ-NP-Z2-9]{25}$/i.test(compact.replace(/-/g, ""))
+          ? "recover"
+          : null;
+      if (format !== authMode) {
+        showToast(
+          format === "recover"
+            ? "这是恢复密钥，请选择“使用恢复密钥”继续。"
+            : format === "register"
+              ? "这是邀请码，请选择“使用邀请码”继续。"
+              : authMode === "recover"
+                ? "请输入完整的 25 位恢复密钥。"
+                : "请输入完整的 43 位邀请码。",
+        );
+        $("[name=invite]").focus();
+        return;
+      }
+      if (authMode === "register" && passwordAction && !username) {
+        showToast("请输入管理员指定的用户名。");
+        $("[name=register-username]").focus();
+        return;
+      }
     }
     if (passwordAction) {
       if (action === "password-login" && !username) {
         showToast("请输入用户名。");
+        $("[name=username]").focus();
         return;
       }
       const length = Array.from((password || "").normalize("NFC")).length;
@@ -103,6 +243,12 @@ for (const b of controls)
             ? "密码应为 6–18 个字符，且两次输入一致。"
             : "请输入 6–18 个字符的密码。",
         );
+        const field = newPassword
+          ? length >= 6 && length <= 18
+            ? "confirm-password"
+            : "new-password"
+          : "password";
+        $("[name=" + field + "]")?.focus();
         return;
       }
     } else if (
@@ -114,7 +260,11 @@ for (const b of controls)
         !PublicKeyCredential.parseRequestOptionsFromJSON ||
         !PublicKeyCredential.prototype.toJSON)
     ) {
-      showToast("浏览器缺少通行密钥支持，请使用密码登录或更新浏览器。");
+      showToast(
+        enroll
+          ? "当前浏览器不支持通行密钥，请选择密码方式继续。"
+          : "当前浏览器不支持通行密钥，请使用密码登录。",
+      );
       return;
     }
     if (widgetId !== undefined && window.turnstile?.isExpired?.(widgetId)) {
@@ -128,7 +278,7 @@ for (const b of controls)
       return;
     }
     active = true;
-    for (const other of controls) other.disabled = true;
+    for (const other of [...controls, ...flowControls]) other.disabled = true;
     let stage = recoveryAction
         ? "recovery"
         : passwordAction
@@ -197,7 +347,9 @@ for (const b of controls)
         return;
       }
       if (result.recovery) {
-        for (const input of document.querySelectorAll('input[type="password"]'))
+        for (const input of document.querySelectorAll(
+          'input[name="password"], input[name="invite"], input[name="new-password"], input[name="confirm-password"]',
+        ))
           input.value = "";
         const next = $("#continue"),
           panel = $("#recovery-panel"),
@@ -286,7 +438,9 @@ for (const b of controls)
         showToast("通行密钥验证已超时或失效，请重新发起验证。");
       else if (e.code === "invalid_enrollment_code")
         showToast(
-          "邀请码无效或已过期，或恢复密钥已失效。请检查是否填写了最新的完整密钥。",
+          authMode === "recover"
+            ? "恢复密钥已失效或不正确，请检查是否使用最新密钥。"
+            : "邀请码无效或已过期，请联系管理员获取有效邀请码。",
         );
       else if (e.code === "enrollment_username")
         showToast(
@@ -297,7 +451,7 @@ for (const b of controls)
       else if (stage === "password") {
         showToast(
           e.status === 403
-            ? "身份验证未通过。请检查用户名、密码、邀请码或安全验证后重试。"
+            ? "身份验证未通过，请检查账号、密码或安全验证后重试。"
             : e.status === 400
               ? "输入无效或密码不符合要求。"
               : "服务端未确认结果，请刷新后检查。",
@@ -318,8 +472,12 @@ for (const b of controls)
         showToast(
           (hints[e.name] || "浏览器未能完成通行密钥操作。") +
             (enroll
-              ? "本次未提交注册。可切换保存位置，或直接在手机浏览器打开本页注册。"
-              : "首次使用请填写邀请码并选择创建通行密钥。") +
+              ? authMode === "recover"
+                ? "本次未完成恢复，可切换保存位置或改用密码。"
+                : "本次未提交注册，可切换保存位置或改用密码。"
+              : action === "login"
+                ? "你可以重试通行密钥，也可以选择密码登录。"
+                : "请重试，或更换可用的验证设备。") +
             "（" +
             e.name +
             "）",
@@ -340,16 +498,22 @@ for (const b of controls)
       if (!complete) {
         resetTurnstile();
         active = false;
-        for (const other of controls) other.disabled = false;
+        for (const other of [...controls, ...flowControls])
+          other.disabled = false;
       }
     }
   };
-const passwordForm = $("form[data-password-login]");
-if (passwordForm)
-  passwordForm.onsubmit = (event) => {
-    event.preventDefault();
-    passwordForm.querySelector("[data-action=password-login]").click();
-  };
+for (const [selector, action] of [
+  ["form[data-password-login]", "password-login"],
+  ["form[data-password-enroll]", "password-register"],
+]) {
+  const form = $(selector);
+  if (form)
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      $("[data-action=" + action + "]").click();
+    };
+}
 const avatarTypes = ["image/png", "image/jpeg", "image/webp"];
 const avatarSourceLimit = 20 * 1024 * 1024;
 const avatarUploadLimit = 128 * 1024;
@@ -416,7 +580,9 @@ async function compressAvatar(file) {
   }
 }
 
-for (const form of document.querySelectorAll("form:not([data-password-login])"))
+for (const form of document.querySelectorAll(
+  "form:not([data-password-login]):not([data-password-enroll])",
+))
   form.onsubmit = async (e) => {
     e.preventDefault();
     const button = form.querySelector("button");

@@ -17,6 +17,7 @@ export async function management(page, context, local, uid) {
   const register = page
     .locator("form")
     .filter({ has: page.getByRole("button", { name: "登记服务" }) });
+  await page.locator(".admin-register > summary").click();
   await register.locator("[name=id]").fill("notes");
   await register.locator("[name=name]").fill("工作笔记");
   await register.locator("[name=url]").fill(notes + "/");
@@ -75,9 +76,45 @@ export async function management(page, context, local, uid) {
   await db.prepare("DELETE FROM administrators WHERE uid=?").bind(uid).run();
   assert.equal(await post({ action: "enable", id: "notes" }), 403);
   assert.equal((await page.goto(admin)).status(), 403);
-  await page.goto(key + "/account");
+  await page.goto(key + "/account/apps");
   assert.equal(await page.getByRole("link", { name: "服务管理" }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "退出应用" }).count(), 0);
+  const authorized = page
+    .locator(".app-authorization")
+    .filter({ hasText: "1017Pan" });
+  await authorized.waitFor();
+  assert.match(await authorized.innerText(), /owner/);
+  assert.match(await authorized.innerText(), /权限/);
+  assert.equal(
+    await authorized
+      .getByRole("link", { name: "打开 1017Pan" })
+      .getAttribute("href"),
+    url("pan") + "/",
+  );
+  // An application owner role does not grant center administration.
+  for (const route of [
+    "/account/apps",
+    "/account/profile",
+    "/account/security",
+  ]) {
+    assert.equal(
+      await page.evaluate(async (route) => {
+        const csrf = document.querySelector("[name=csrf]").value;
+        const response = await fetch(route, {
+          method: "POST",
+          body: new URLSearchParams({ csrf, app: "pan" }),
+          redirect: "manual",
+        });
+        return response.status;
+      }, route),
+      403,
+    );
+  }
   await db.prepare("INSERT INTO administrators VALUES(?)").bind(uid).run();
+  await page.goto(key + "/account/apps");
+  assert(
+    await page.getByRole("button", { name: "退出应用" }).first().isVisible(),
+  );
   await page.goto(admin);
   const service = page
     .locator("article.service")
@@ -89,6 +126,7 @@ export async function management(page, context, local, uid) {
   await api.getByText("此账号尚未获准使用该应用").waitFor();
   await api.getByText("返回应用").click();
   assert.equal(new URL(api.url()).pathname, "/auth/callback");
+  await service.locator(".grant-editor > summary").click();
   await service.locator("[name=username]").fill("测试用户");
   await service.locator("[name=role]").fill("member");
   await service.locator("[name=permissions]").fill("write");
@@ -186,6 +224,7 @@ export async function management(page, context, local, uid) {
     "invalid_client",
   );
   // Generated secret is shown exactly on creation, and is never in the list.
+  await page.locator(".admin-register > summary").click();
   await register.locator("[name=id]").fill("generated");
   await register.locator("[name=name]").fill("生成密钥服务");
   await register.locator("[name=url]").fill("https://new.example.test/");

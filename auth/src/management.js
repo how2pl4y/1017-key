@@ -96,13 +96,13 @@ export async function adminPage(db, hidden) {
   const secretInput =
     '<label>应用密钥 APP_SECRET<input name="secret" type="password" pattern="[A-Za-z0-9_\\-]{43}" autocomplete="new-password" spellcheck="false"></label>';
   let html =
-    '<h2>邀请用户</h2><p>创建新的用户名，用户使用一次性邀请码注册密码或通行密钥。</p><div class="settings-group">' +
+    '<div class="admin-actions"><details class="settings-group admin-invite"><summary>邀请用户</summary><p>创建用户名和一次性邀请码，用于注册账号。</p>' +
     form(
       "invite",
       '<label>用户名<input name="username" required maxlength="128" autocomplete="off"></label>',
       "创建邀请码",
     ) +
-    '</div><h2 class="service-list-heading">登记新服务</h2><p>使用正式 HTTPS 域名。新服务登记后默认为停用，配置业务端密钥并授权后可启用。密钥留空时由1017K 统一通行证生成并仅显示一次。</p><div class="settings-group">' +
+    '</details><details class="settings-group admin-register"><summary>登记新服务</summary><p>登记 HTTPS 服务。配置业务端密钥和授权后即可启用。密钥留空时自动生成，仅显示一次。</p>' +
     form(
       "register",
       '<label>应用标识 APP_ID<input name="id" required maxlength="32" pattern="[a-z][a-z0-9\\-]{0,31}"></label>' +
@@ -112,28 +112,33 @@ export async function adminPage(db, hidden) {
         secretInput,
       "登记服务",
     );
-  html += '</div><h2 class="service-list-heading">已登记服务</h2>';
+  html +=
+    '</details></div><h2 class="service-list-heading">已登记服务 <span class="count">' +
+    apps.length +
+    "</span></h2>";
   if (!apps.length) html += "<p>暂无服务。</p>";
   for (const app of apps) {
     const id = field("id", app.id);
     html +=
-      '<article class="service"><h3>' +
+      '<article class="service"><div class="service-header"><div><h3>' +
       esc(app.name) +
       " <small>" +
       esc(app.id) +
-      " · " +
+      '</small></h3><span class="service-status' +
+      (app.enabled ? " enabled" : "") +
+      '">' +
       (app.enabled ? "已启用" : "已停用") +
-      "</small></h3><dl><dt>正式服务地址</dt><dd>" +
-      esc(app.url) +
-      "</dd><dt>精确回调地址</dt><dd>" +
-      esc(app.redirect) +
-      "</dd></dl>" +
+      "</span></div>" +
       form(
         app.enabled ? "disable" : "enable",
         id,
         app.enabled ? "停用服务" : "启用服务",
       ) +
-      "<details><summary>轮换应用密钥</summary><p>请输入新的随机密钥，旧密钥将立即失效。</p>" +
+      "</div><dl><div><dt>正式服务地址</dt><dd>" +
+      esc(app.url) +
+      "</dd></div><div><dt>精确回调地址</dt><dd>" +
+      esc(app.redirect) +
+      "</dd></div></dl><details><summary>轮换应用密钥</summary><p>请输入新的随机密钥，旧密钥将立即失效。</p>" +
       form(
         "rotate",
         id + secretInput.replace('name="secret"', 'name="secret" required'),
@@ -150,12 +155,13 @@ export async function adminPage(db, hidden) {
           "</b><small>" +
           esc(grant.role) +
           " · " +
-          esc(JSON.parse(grant.permissions).join(", ")) +
+          esc(JSON.parse(grant.permissions).join(", ") || "无额外权限") +
           "</small></div>",
         "撤销授权",
       );
     }
     html +=
+      '<details class="grant-editor"><summary>授予或更新用户权限</summary>' +
       form(
         "grant",
         id +
@@ -163,7 +169,8 @@ export async function adminPage(db, hidden) {
           '<label>应用角色<input name="role" required maxlength="64" value="member"></label>' +
           '<label>应用权限（逗号分隔）<input name="permissions" placeholder="read,write"></label>',
         "授予或更新权限",
-      ) + "</article>";
+      ) +
+      "</details></article>";
   }
   return html;
 }
