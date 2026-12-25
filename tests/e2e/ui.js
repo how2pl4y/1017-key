@@ -191,7 +191,8 @@ export async function ui(p, pan, chat, key) {
   await p.waitForURL(key + "/account/apps");
   await p.goto(chat + "/");
   await menu();
-  await account.getByText("退出所有设备").click();
+  assert.equal(await account.getByText("退出所有设备", { exact: true }).count(), 0);
+  await account.getByText("退出此浏览器中的全部应用").click();
   await account.getByText("取消", { exact: true }).click();
   await p.keyboard.press("Escape");
   await p.setViewportSize({ width: 320, height: 640 });

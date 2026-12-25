@@ -356,9 +356,7 @@ try {
   await p.goto(deep);
   await p.click("[data-action=login]");
   await p.waitForURL(deep);
-  await p.locator("key1017-account .trigger").click();
-  await p.getByText("退出所有设备", { exact: true }).click();
-  await p.getByText("前往确认").click();
+  await p.goto((await logout("-all")).continueUrl);
   await p.click("[data-action=all]");
   await p.waitForURL(key + "/done");
   assert.equal((await api("/auth/me", other.p)).status, 401);
