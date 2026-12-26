@@ -21,6 +21,80 @@ function showToast(message, kind = "error", reverify = false) {
     toastTimer = setTimeout(dismissToast, kind === "error" ? 10000 : 5000);
 }
 toastDismiss.onclick = dismissToast;
+
+const pageSkeletonTemplate = $("#page-skeleton-template");
+let pageNavigationFrame, pageNavigationTimeout, pageSkeletonTimeout, pageLoadingRegion, pageSkeleton, pageScroll;
+
+function clearPageSkeleton() {
+  cancelAnimationFrame(pageNavigationFrame);
+  clearTimeout(pageNavigationTimeout);
+  clearTimeout(pageSkeletonTimeout);
+  if (pageLoadingRegion) {
+    pageLoadingRegion.classList.remove("page-loading");
+    pageLoadingRegion.removeAttribute("aria-busy");
+    pageSkeleton.remove();
+    if (pageScroll) window.scrollTo(...pageScroll);
+    pageLoadingRegion = pageSkeleton = pageScroll = undefined;
+  }
+}
+
+function pageNavigationURL(destination, reload = false) {
+  const next = new URL(destination, location.href);
+  if (!pageSkeletonTemplate || next.origin !== location.origin) return null;
+  if (!reload && next.pathname === location.pathname && next.search === location.search &&
+      (next.hash || next.href !== location.href)) return null;
+  return next;
+}
+
+function navigatePage(destination, action, reload = false) {
+  const next = pageNavigationURL(destination, reload);
+  if (!next) { action(); return; }
+  clearPageSkeleton();
+  const accountRoute = next.pathname.match(/^\/account(?:\/(profile|security|apps|admin|devices))?\/?$/);
+  const account = accountRoute || (next.pathname === "/" && document.body.classList.contains("account"));
+  const accountView = accountRoute?.[1] === "devices" ? "security" : accountRoute?.[1] || "profile";
+  const view = account ? accountView : ["/", "/login", "/authorize"].includes(next.pathname) ? "login" : "result";
+  pageLoadingRegion = (account && $(".account main > section")) || $("main");
+  pageSkeleton = pageSkeletonTemplate.content.firstElementChild.cloneNode(true);
+  pageSkeleton.querySelector('[data-skeleton-view="' + view + '"]').hidden = false;
+  pageScroll = [window.scrollX, window.scrollY];
+  pageLoadingRegion.append(pageSkeleton);
+  pageLoadingRegion.setAttribute("aria-busy", "true");
+  pageLoadingRegion.classList.add("page-loading");
+  window.scrollTo(0, 0);
+  // Let the browser paint the loading state before starting a native navigation.
+  let started = false;
+  const start = () => {
+    if (started) return;
+    started = true;
+    cancelAnimationFrame(pageNavigationFrame);
+    clearTimeout(pageNavigationTimeout);
+    action();
+  };
+  pageNavigationFrame = requestAnimationFrame(() => { pageNavigationFrame = requestAnimationFrame(start); });
+  pageNavigationTimeout = setTimeout(start, 100);
+  pageSkeletonTimeout = setTimeout(clearPageSkeleton, 20000);
+}
+
+function replacePage(destination) {
+  const next = new URL(destination, location.href);
+  navigatePage(next.href, () => location.replace(next.href), next.href === location.href);
+}
+
+document.addEventListener("click", (event) => {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest("a[href]");
+  if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+  const next = pageNavigationURL(link.href);
+  if (!next) return;
+  event.preventDefault();
+  navigatePage(next.href, () => location.assign(next.href));
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") clearPageSkeleton();
+});
+
 const verificationStatus = $("#verification-status");
 if (verificationStatus) {
   const remaining = Number(verificationStatus.dataset.remaining) * 1000;
@@ -343,7 +417,7 @@ for (const b of controls)
       }
       complete = true;
       if (result.done) {
-        location.replace("/done");
+        replacePage("/done");
         return;
       }
       if (result.recovery) {
@@ -415,7 +489,7 @@ for (const b of controls)
         );
         return;
       }
-      location.replace(result.next || $("#continue")?.href || "/account");
+      replacePage(result.next || $("#continue")?.href || "/account");
     } catch (e) {
       if (e.status === 429) showToast("请求过多，请稍后再试。");
       else if (e.code === "csrf_expired")
@@ -697,10 +771,18 @@ for (const form of document.querySelectorAll(
   form.onsubmit = async (e) => {
     e.preventDefault();
     const button = form.querySelector("button");
+    if (button.disabled) return;
+    const focused = document.activeElement === button;
     button.disabled = true;
     showToast("正在处理…", "progress");
     const data = new FormData(form);
     const avatar = form.hasAttribute("data-avatar");
+    const service = data.get("action") === "update" && form.hasAttribute("data-admin") && form.closest("[data-app-id]");
+    const buttonLabel = button.textContent;
+    if (service) {
+      form.setAttribute("aria-busy", "true");
+      button.textContent = "正在保存…";
+    }
     try {
       let file;
       if (avatar) {
@@ -726,6 +808,22 @@ for (const form of document.querySelectorAll(
       });
       if (!r.ok) throw Object.assign(new Error(), { status: r.status });
       const result = await r.json();
+      if (service && result.app) {
+        const { id, name, url, redirect } = result.app;
+        if (id !== service.dataset.appId) throw new Error("Invalid service response");
+        service.querySelector("[data-app-name]").textContent = name;
+        service.querySelector("[data-app-url]").textContent = url;
+        service.querySelector("[data-app-redirect]").textContent = redirect;
+        service.querySelector("[data-sort-handle]")?.setAttribute("aria-label", "调整 " + name + " 的排序");
+        for (const [field, saved] of [["name", name], ["url", url]]) {
+          const input = form.elements.namedItem(field);
+          const edited = input.value !== data.get(field);
+          input.defaultValue = saved;
+          if (!edited && input.value !== saved) input.value = saved;
+        }
+        showToast("服务信息已保存。", "success");
+        return;
+      }
       if (form.hasAttribute("data-admin") && (result.secret || result.invite)) {
         const section = form.closest("section");
         const heading = document.createElement("h1");
@@ -763,9 +861,11 @@ for (const form of document.querySelectorAll(
         next.pathname === location.pathname &&
         next.search === location.search
       ) {
-        history.replaceState(null, "", next.href);
-        location.reload();
-      } else location.replace(next.href);
+        navigatePage(next.href, () => {
+          if (next.href !== location.href) history.replaceState(null, "", next.href);
+          location.reload();
+        }, true);
+      } else replacePage(next.href);
     } catch (error) {
       showToast(
         avatar && error.code === "avatar_source_size"
@@ -778,9 +878,20 @@ for (const form of document.querySelectorAll(
                 ? "请选择有效的 PNG、JPG 或 WebP 图片。"
                 : form.hasAttribute("data-admin") && error.status === 409
                   ? "用户名、应用标识、服务地址或回调已登记，原记录未覆盖。"
-                  : "操作未确认，请刷新后检查。",
+                  : service && error.status === 400
+                    ? "请检查显示名称及 HTTPS 服务首页地址。当前输入已保留。"
+                    : service
+                      ? "保存未确认，当前输入已保留，请重试。"
+                      : "操作未确认，请刷新后检查。",
       );
       button.disabled = false;
+    } finally {
+      if (service) {
+        form.removeAttribute("aria-busy");
+        button.textContent = buttonLabel;
+        button.disabled = false;
+        if (focused && document.activeElement === document.body) button.focus({ preventScroll: true });
+      }
     }
   };
 for (const img of document.querySelectorAll(".avatar img")) {
@@ -791,6 +902,14 @@ for (const img of document.querySelectorAll(".avatar img")) {
   img.addEventListener("error", show);
   if (img.complete) show();
 }
+window.addEventListener("pagehide", () => {
+  cancelAnimationFrame(pageNavigationFrame);
+  clearTimeout(pageNavigationTimeout);
+  clearTimeout(pageSkeletonTimeout);
+});
 window.addEventListener("pageshow", (event) => {
-  if (event.persisted) location.reload();
+  if (event.persisted) {
+    clearPageSkeleton();
+    navigatePage(location.href, () => location.reload(), true);
+  }
 });

@@ -17,9 +17,49 @@ const paths = {
 export const icon = (name) =>
   `<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
 const brand = `<span class="brand"><i>${icon("key")}</i><span>1017K 统一通行证</span></span>`;
+const skeletonLine = (size = "") =>
+  `<span class="skeleton-block skeleton-line ${size}"></span>`;
+const skeletonHeading = `<div class="skeleton-heading">${skeletonLine("skeleton-title")}${skeletonLine("skeleton-medium")}</div>`;
+const skeletonRow = `<div class="skeleton-row"><span class="skeleton-block skeleton-icon"></span><div>${skeletonLine("skeleton-medium")}${skeletonLine("skeleton-short")}</div><span class="skeleton-block skeleton-action"></span></div>`;
+const skeletonCard = (content) => `<div class="skeleton-card">${content}</div>`;
+const skeletonService = skeletonCard(
+  `${skeletonRow}<div class="skeleton-columns"><div>${skeletonLine("skeleton-short")}${skeletonLine()}</div><div>${skeletonLine("skeleton-short")}${skeletonLine()}</div></div>${skeletonLine("skeleton-medium")}${skeletonLine("skeleton-short")}`,
+);
+const skeletonViews = {
+  profile:
+    skeletonHeading +
+    skeletonCard(
+      `<div class="skeleton-row"><span class="skeleton-block skeleton-avatar"></span><div>${skeletonLine("skeleton-medium")}${skeletonLine("skeleton-short")}</div></div>${skeletonLine()}${skeletonLine("skeleton-medium")}`,
+    ),
+  security:
+    skeletonHeading +
+    skeletonCard(skeletonRow) +
+    skeletonCard(skeletonRow.repeat(2)) +
+    skeletonCard(skeletonRow),
+  apps: skeletonHeading + skeletonCard(skeletonRow.repeat(3)),
+  admin:
+    skeletonHeading +
+    skeletonCard(skeletonLine("skeleton-medium")) +
+    skeletonCard(skeletonLine("skeleton-medium")) +
+    skeletonService.repeat(2),
+  login: skeletonCard(
+    `${skeletonHeading}${skeletonLine("skeleton-short")}<span class="skeleton-block skeleton-field"></span>${skeletonLine("skeleton-short")}<span class="skeleton-block skeleton-field"></span><span class="skeleton-block skeleton-field"></span>`,
+  ),
+  result: skeletonCard(
+    `<span class="skeleton-block skeleton-avatar"></span>${skeletonLine("skeleton-title")}${skeletonLine()}${skeletonLine("skeleton-medium")}`,
+  ),
+};
+const pageSkeletonTemplate = `<template id="page-skeleton-template"><div class="page-skeleton" role="status"><span class="skeleton-announcement">正在加载页面…</span>${Object.entries(
+  skeletonViews,
+)
+  .map(
+    ([view, content]) =>
+      `<div data-skeleton-view="${view}" aria-hidden="true" hidden>${content}</div>`,
+  )
+  .join("")}</div></template>`;
 export function layout(body, status, view, logout = "") {
   const result = view === "result";
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>1017K 统一通行证</title><link rel="stylesheet" href="/key.css"><script src="/key.js" defer></script></head><body class="${view}"><header>${brand}${logout || '<span class="header-status">' + icon("lock") + " 账号与安全</span>"}</header><main>${result ? '<div class="symbol' + (status >= 400 ? " warning" : "") + '">' + icon(status >= 400 ? "lock" : "security") + "</div>" : ""}${body}</main><footer>1017K 统一通行证</footer><div id="toast" class="toast"><span class="toast-icon" aria-hidden="true"></span><div class="toast-body"><output aria-live="polite" aria-atomic="true"></output><a id="toast-reverify" href="/login?next=security" hidden>重新验证</a></div><button id="toast-dismiss" type="button" aria-label="关闭提示" hidden>×</button></div></body></html>`;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>1017K 统一通行证</title><link rel="stylesheet" href="/key.css"><script src="/key.js" defer></script></head><body class="${view}"><header>${brand}${logout || '<span class="header-status">' + icon("lock") + " 账号与安全</span>"}</header><main>${result ? '<div class="symbol' + (status >= 400 ? " warning" : "") + '">' + icon(status >= 400 ? "lock" : "security") + "</div>" : ""}${body}</main><footer>1017K 统一通行证</footer>${pageSkeletonTemplate}<div id="toast" class="toast"><span class="toast-icon" aria-hidden="true"></span><div class="toast-body"><output aria-live="polite" aria-atomic="true"></output><a id="toast-reverify" href="/login?next=security" hidden>重新验证</a></div><button id="toast-dismiss" type="button" aria-label="关闭提示" hidden>×</button></div></body></html>`;
 }
 export function passwordField(name, label, autocomplete, placeholder = "") {
   return `<label for="${name}">${label}</label><div class="password-field"><input id="${name}" name="${name}" type="password" autocomplete="${autocomplete}" minlength="6" maxlength="36" placeholder="${placeholder}"><button type="button" class="password-toggle" data-password-toggle="${name}" data-password-label="${label}" aria-label="显示${label}" aria-pressed="false">显示</button></div>`;

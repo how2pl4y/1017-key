@@ -43,11 +43,13 @@ try {
   await p.goto(deep);
   assert.match(await p.locator("#auth-description").textContent(), /1017Pan/);
   await p.getByText("取消授权").click();
+  await p.waitForURL((u) => u.pathname === "/auth/callback");
   assert.equal(new URL(p.url()).pathname, "/auth/callback");
   await p.goto(pan + "/");
   await p.locator("key1017-account a.primary").click();
   await p.waitForURL((u) => u.pathname === "/authorize");
   await p.getByText("取消授权").click();
+  await p.waitForURL((u) => u.pathname === "/auth/callback");
   await p.goto(deep);
   await p.locator("#auth-login-actions [data-auth-mode=register]").click();
   await p.fill("[name=invite]", " " + invite + " ");

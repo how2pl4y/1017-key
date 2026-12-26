@@ -13,6 +13,7 @@ export async function management(page, context, local, uid) {
   assert.equal((await api.goto(notes + "/api/profile")).status(), 401);
   await page.goto(key + "/account");
   await page.getByRole("link", { name: "服务管理" }).click();
+  await page.waitForURL(admin);
   assert.equal(page.url(), admin);
   const register = page
     .locator("form")
@@ -261,14 +262,48 @@ export async function management(page, context, local, uid) {
   assert.equal(await operation("/api/preferences"), 200);
   assert.equal((await api.goto(notes + "/api/profile")).status(), 200);
   const editor = service.locator(".service-editor");
+  const otherEditor = page.locator('[data-app-id="pan"] .service-editor');
+  await otherEditor.locator("summary").click();
+  await otherEditor.locator("[name=name]").fill("尚未保存的服务名称");
+  await page.evaluate(() => {
+    window.serviceEditContext = "preserved";
+  });
   const saveInfo = async (name, address) => {
-    await editor.locator("summary").click();
+    if (!(await editor.locator("[name=url]").isVisible()))
+      await editor.locator("summary").click();
     await editor.locator("[name=name]").fill(name);
     await editor.locator("[name=url]").fill(address);
-    await editor.getByRole("button", { name: "保存服务信息" }).click();
+    const save = editor.getByRole("button", { name: "保存服务信息" });
+    await save.scrollIntoViewIfNeeded();
+    const scrollBefore = await page.evaluate(() => scrollY);
+    await save.click();
     await service.getByRole("heading", { name }).waitFor();
-    await editor.locator("summary").waitFor();
-    await editor.locator("[name=url]").waitFor({ state: "hidden" });
+    await page.getByText("服务信息已保存。", { exact: true }).waitFor();
+    assert.equal(
+      await page.evaluate(() => window.serviceEditContext),
+      "preserved",
+    );
+    assert(await editor.locator("[name=url]").isVisible());
+    assert(await save.isEnabled());
+    assert.equal(await editor.locator("[name=name]").inputValue(), name);
+    assert.equal(
+      await editor.locator("[name=url]").inputValue(),
+      new URL(address).origin + "/",
+    );
+    assert.equal(
+      await service.locator("[data-app-url]").textContent(),
+      new URL(address).origin + "/",
+    );
+    assert.equal(
+      await service.locator("[data-app-redirect]").textContent(),
+      new URL(address).origin + "/auth/callback",
+    );
+    assert.equal(
+      await otherEditor.locator("[name=name]").inputValue(),
+      "尚未保存的服务名称",
+    );
+    assert(await otherEditor.locator("[name=name]").isVisible());
+    assert(Math.abs((await page.evaluate(() => scrollY)) - scrollBefore) <= 4);
   };
   const beforeEdit = await app();
   const sessionToken = (await context.cookies(notes)).find(
@@ -294,6 +329,27 @@ export async function management(page, context, local, uid) {
     ).n;
   await saveInfo("云笔记", notes + "/");
   assert.deepEqual(await app(), { ...beforeEdit, name: "云笔记" });
+  await editor.locator("[name=name]").fill("待修正的名称");
+  await editor.locator("[name=url]").fill(url("pan"));
+  await editor.getByRole("button", { name: "保存服务信息" }).click();
+  await page
+    .getByText("用户名、应用标识、服务地址或回调已登记，原记录未覆盖。", {
+      exact: true,
+    })
+    .waitFor();
+  assert.equal(
+    await editor.locator("[name=name]").inputValue(),
+    "待修正的名称",
+  );
+  assert.equal(await editor.locator("[name=url]").inputValue(), url("pan"));
+  assert.equal(
+    await service.locator("[data-app-name]").textContent(),
+    "云笔记",
+  );
+  assert.equal(
+    await page.evaluate(() => window.serviceEditContext),
+    "preserved",
+  );
   assert.equal((await api.goto(notes + "/api/profile")).status(), 200);
   assert((await pendingCount("exits")) > 0);
   const pending = await authorize(params);
@@ -402,6 +458,7 @@ export async function management(page, context, local, uid) {
     await hash(generated),
   );
   await page.getByRole("link", { name: "已保存，返回服务管理" }).click();
+  await page.locator("[data-service-list]").waitFor();
   assert(!(await page.content()).includes(generated));
   assert.deepEqual(await orderedIds(), ["pan", "chat", "notes", "generated"]);
   const audit = JSON.stringify(

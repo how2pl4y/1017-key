@@ -140,5 +140,90 @@ export async function settingsLayout(page, key) {
     await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 1180, height: 820 });
   }
+  // Slow real account navigation shows the destination skeleton while leaving
+  // the navigation sidebar available. The real page replaces it after loading.
+  const target = key + "/account/apps";
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  let recordSkeleton;
+  const observed = new Promise((resolve) => {
+    recordSkeleton = resolve;
+  });
+  await page.exposeFunction("recordAccountSkeleton", recordSkeleton);
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const skeleton = document.querySelector(
+        '.page-skeleton [data-skeleton-view="apps"]:not([hidden])',
+      );
+      if (!skeleton) return;
+      observer.disconnect();
+      requestAnimationFrame(() =>
+        window.recordAccountSkeleton({
+          skeletonVisible: skeleton.getBoundingClientRect().height > 0,
+          navigationVisible:
+            document.querySelector("nav").getBoundingClientRect().height > 0,
+          busy: document
+            .querySelector("main > section")
+            .getAttribute("aria-busy"),
+          headingHidden:
+            getComputedStyle(document.querySelector(".page-heading"))
+              .display === "none",
+          animation: getComputedStyle(skeleton.querySelector(".skeleton-block"))
+            .animationName,
+          fits: document.documentElement.scrollWidth <= innerWidth,
+        }),
+      );
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const delayed = async (route) => {
+    await gate;
+    await route.continue();
+  };
+  await page.route(target, delayed);
+  const navigation = page
+    .getByRole("link", { name: "应用授权" })
+    .click({ noWaitAfter: true });
+  let observationTimeout;
+  try {
+    const state = await Promise.race([
+      observed,
+      new Promise((_, reject) => {
+        observationTimeout = setTimeout(
+          () => reject(new Error("未显示应用授权加载骨架")),
+          5000,
+        );
+      }),
+    ]);
+    assert.deepEqual(state, {
+      skeletonVisible: true,
+      navigationVisible: true,
+      busy: "true",
+      headingHidden: true,
+      animation: "none",
+      fits: true,
+    });
+  } finally {
+    clearTimeout(observationTimeout);
+    release();
+    await navigation;
+  }
+  await page.waitForURL(target);
+  await page.unroute(target, delayed);
+  await page.locator(".page-skeleton").waitFor({ state: "detached" });
+  assert(await page.getByRole("heading", { name: "应用授权" }).isVisible());
+  assert(await page.getByText("1017Pan", { exact: true }).isVisible());
+  await page.emulateMedia({
+    colorScheme: "light",
+    reducedMotion: "no-preference",
+  });
+  await page.setViewportSize({ width: 1180, height: 820 });
+  console.log(
+    "PASS account loading skeleton, reduced motion and responsive layout",
+  );
   console.log("PASS login keyboard, responsive account pages");
 }

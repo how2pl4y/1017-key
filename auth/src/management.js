@@ -50,8 +50,9 @@ export async function adminMutation(db, body, center, audit) {
   }
   need(await q("SELECT id FROM apps WHERE id=?", id).first());
   if (action === "update") {
-    await updateApp(db, body, center, audit("app.update:" + id));
-    return;
+    return {
+      app: await updateApp(db, body, center, audit("app.update:" + id)),
+    };
   }
   let statements;
   if (action === "enable" || action === "disable") {
@@ -168,9 +169,9 @@ export async function adminPage(db, hidden) {
           esc(app.name) +
           ' 的排序" aria-describedby="service-sort-help" title="拖动排序"><span aria-hidden="true"></span></button>'
         : "") +
-      "<div><h3>" +
+      "<div><h3><span data-app-name>" +
       esc(app.name) +
-      " <small>" +
+      "</span> <small>" +
       esc(app.id) +
       '</small></h3><span class="service-status' +
       (app.enabled ? " enabled" : "") +
@@ -182,9 +183,9 @@ export async function adminPage(db, hidden) {
         id,
         app.enabled ? "停用服务" : "启用服务",
       ) +
-      "</div><dl><div><dt>正式服务地址</dt><dd>" +
+      "</div><dl><div><dt>正式服务地址</dt><dd data-app-url>" +
       esc(app.url) +
-      "</dd></div><div><dt>精确回调地址</dt><dd>" +
+      "</dd></div><div><dt>精确回调地址</dt><dd data-app-redirect>" +
       esc(app.redirect) +
       '</dd></div></dl><details class="service-editor"><summary>编辑服务信息</summary><p>应用标识保持固定。更换域名时，回调地址将自动更新，该应用的登录会话将失效，请同步更新业务端 APP_ORIGIN。</p>' +
       form(

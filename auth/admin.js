@@ -82,6 +82,7 @@ export async function updateApp(db, input, center, audit) {
       need(false, "conflict");
     throw e;
   }
+  return { id, name, url, redirect };
 }
 
 export function grantStatement(db, uid, id, role, permissions) {

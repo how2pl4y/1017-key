@@ -821,6 +821,7 @@ export default {
             audit(me.uid, event),
           );
           if (result?.secret || result?.invite) return json(result);
+          if (result?.app) return json({ next: p, app: result.app });
           return go(p);
         }
         return page(

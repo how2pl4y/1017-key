@@ -159,7 +159,10 @@ try {
   const manuallyRotated = await page.locator("#recovery-code").inputValue();
   assert.match(manuallyRotated, recoveryPattern);
   assert.notEqual(manuallyRotated, initialRecovery);
-  await page.locator("#continue").click();
+  await Promise.all([
+    page.waitForNavigation(),
+    page.locator("#continue").click(),
+  ]);
   await page.waitForURL(keySecurity);
   await page.waitForFunction(() => !!window.__token);
   const rotations = await page.evaluate(async () =>
