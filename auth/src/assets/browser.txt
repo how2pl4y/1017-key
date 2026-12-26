@@ -580,6 +580,117 @@ async function compressAvatar(file) {
   }
 }
 
+const serviceList = $("[data-service-list]");
+if (serviceList) {
+  const cards = () => [...serviceList.querySelectorAll(":scope > [data-app-id]")];
+  const handles = [...serviceList.querySelectorAll("[data-sort-handle]")];
+  const csrf = serviceList.querySelector(":scope > [name=csrf]").value;
+  let drag, frame, saving = false;
+
+  async function saveOrder(previous) {
+    const order = cards().map((card) => card.dataset.appId);
+    if (previous.every((card, index) => card.dataset.appId === order[index])) return;
+    saving = true;
+    for (const handle of handles) handle.setAttribute("aria-disabled", "true");
+    showToast("正在保存服务顺序…", "progress");
+    try {
+      const response = await fetch("/account/admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ csrf, action: "reorder", order }),
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "error",
+      });
+      if (!response.ok) throw Object.assign(new Error(), { status: response.status });
+      showToast("服务顺序已保存。", "success");
+    } catch (error) {
+      serviceList.append(...previous);
+      showToast(error.status === 409 ? "服务列表已变更，请刷新后重新排序。" : "排序未确认，请刷新后检查。");
+    } finally {
+      saving = false;
+      for (const handle of handles) handle.removeAttribute("aria-disabled");
+    }
+  }
+
+  function moveDraggedCard() {
+    const target = cards().find((card) => {
+      if (card === drag.card) return false;
+      const bounds = card.getBoundingClientRect();
+      return drag.y < bounds.top + bounds.height / 2;
+    });
+    if (drag.card.nextElementSibling !== (target ?? null))
+      serviceList.insertBefore(drag.card, target ?? null);
+  }
+
+  function scrollWhileDragging() {
+    const edge = 80;
+    const delta = drag.y < edge
+      ? -Math.min(20, (edge - drag.y) / 4)
+      : drag.y > innerHeight - edge
+        ? Math.min(20, (drag.y - innerHeight + edge) / 4)
+        : 0;
+    if (delta) {
+      window.scrollBy(0, delta);
+      moveDraggedCard();
+    }
+    frame = requestAnimationFrame(scrollWhileDragging);
+  }
+
+  function finishDrag(cancelled) {
+    if (!drag) return;
+    const { card, previous, pointerId } = drag;
+    cancelAnimationFrame(frame);
+    drag = undefined;
+    card.classList.remove("sorting");
+    if (serviceList.hasPointerCapture(pointerId)) serviceList.releasePointerCapture(pointerId);
+    if (cancelled) serviceList.append(...previous);
+    else void saveOrder(previous);
+  }
+
+  serviceList.addEventListener("pointerdown", (event) => {
+    const handle = event.target.closest("[data-sort-handle]");
+    if (!handle || saving || drag || !event.isPrimary || event.button !== 0) return;
+    handle.focus({ preventScroll: true });
+    drag = { card: handle.closest("[data-app-id]"), previous: cards(), pointerId: event.pointerId, startY: event.clientY, y: event.clientY };
+    serviceList.setPointerCapture(event.pointerId);
+  });
+  serviceList.addEventListener("pointermove", (event) => {
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    drag.y = event.clientY;
+    if (!drag.card.classList.contains("sorting")) {
+      if (Math.abs(drag.y - drag.startY) < 6) return;
+      drag.card.classList.add("sorting");
+      frame = requestAnimationFrame(scrollWhileDragging);
+    }
+    moveDraggedCard();
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+    serviceList.addEventListener(type, (event) => {
+      if (drag?.pointerId === event.pointerId) finishDrag(type !== "pointerup");
+    });
+
+  serviceList.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && drag) {
+      event.preventDefault();
+      finishDrag(true);
+      return;
+    }
+    const handle = event.target.closest("[data-sort-handle]");
+    if (!handle || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    if (saving || drag) return;
+    const previous = cards(), card = handle.closest("[data-app-id]");
+    const direction = event.key === "ArrowUp" ? -1 : 1;
+    const neighbor = previous[previous.indexOf(card) + direction];
+    if (!neighbor) return;
+    serviceList.insertBefore(card, direction < 0 ? neighbor : neighbor.nextElementSibling);
+    handle.focus({ preventScroll: true });
+    handle.scrollIntoView({ block: "nearest" });
+    void saveOrder(previous);
+  });
+}
+
 for (const form of document.querySelectorAll(
   "form:not([data-password-login]):not([data-password-enroll])",
 ))

@@ -31,6 +31,59 @@ export async function management(page, context, local, uid) {
   assert.equal((await app()).enabled, 0);
   assert.equal((await app()).digest, await hash(secret));
   assert(!(await page.content()).includes(secret));
+  const orderedIds = () =>
+    page
+      .locator("[data-service-list] > [data-app-id]")
+      .evaluateAll((cards) => cards.map((card) => card.dataset.appId));
+  const savedOrder = () =>
+    page.getByText("服务顺序已保存。", { exact: true }).waitFor();
+  assert.deepEqual(await orderedIds(), ["chat", "notes", "pan"]);
+  const panHandle = page.getByRole("button", { name: "调整 1017Pan 的排序" });
+  await panHandle.press("ArrowUp");
+  await savedOrder();
+  await page.reload();
+  assert.deepEqual(await orderedIds(), ["chat", "pan", "notes"]);
+
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 1280, height: 1800 });
+  await panHandle.scrollIntoViewIfNeeded();
+  const source = await panHandle.boundingBox();
+  const target = await page.locator('[data-app-id="chat"]').boundingBox();
+  await page.mouse.move(
+    source.x + source.width / 2,
+    source.y + source.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(target.x + 40, target.y + 20, { steps: 12 });
+  await page.mouse.up();
+  await savedOrder();
+  await page.setViewportSize(viewport);
+  await page.reload();
+  assert.deepEqual(await orderedIds(), ["pan", "chat", "notes"]);
+  const postOrder = (order, csrfOverride) =>
+    page.evaluate(
+      async ({ order, csrfOverride }) => {
+        const csrf =
+          csrfOverride ?? document.querySelector("[name=csrf]").value;
+        const response = await fetch("/account/admin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "reorder", order, csrf }),
+        });
+        return response.status;
+      },
+      { order, csrfOverride },
+    );
+  assert.equal(await postOrder(["pan", "pan", "notes"]), 409);
+  assert.equal(await postOrder(["pan", "chat"]), 409);
+  assert.equal(await postOrder(["pan", "chat", "missing"]), 409);
+  assert.equal(await postOrder(["chat", "notes", "pan"], rand()), 403);
+  assert.deepEqual(
+    (
+      await db.prepare("SELECT app FROM app_order ORDER BY position").all()
+    ).results.map(({ app }) => app),
+    ["pan", "chat", "notes"],
+  );
   const post = (values, options = {}) =>
     page.evaluate(
       async ({ values, options }) => {
@@ -75,10 +128,21 @@ export async function management(page, context, local, uid) {
   assert.equal((await request("https://evil.example")).status, 403);
   await db.prepare("DELETE FROM administrators WHERE uid=?").bind(uid).run();
   assert.equal(await post({ action: "enable", id: "notes" }), 403);
+  assert.equal(await postOrder(["chat", "notes", "pan"]), 403);
+  assert.equal(
+    await post({ action: "update", id: "notes", name: "未经授权", url: notes }),
+    403,
+  );
   assert.equal((await page.goto(admin)).status(), 403);
   await page.goto(key + "/account/apps");
   assert.equal(await page.getByRole("link", { name: "服务管理" }).count(), 0);
   assert.equal(await page.getByRole("button", { name: "退出应用" }).count(), 0);
+  assert.deepEqual(
+    await page
+      .locator(".app-authorization .app-launch")
+      .evaluateAll((links) => links.map((link) => link.href)),
+    [url("pan") + "/", url("chat") + "/"],
+  );
   const authorized = page
     .locator(".app-authorization")
     .filter({ hasText: "1017Pan" });
@@ -118,7 +182,7 @@ export async function management(page, context, local, uid) {
   await page.goto(admin);
   const service = page
     .locator("article.service")
-    .filter({ hasText: "工作笔记" });
+    .filter({ has: page.locator('input[name="id"][value="notes"]') });
   await service.getByRole("button", { name: "启用服务" }).click();
   await service.getByRole("button", { name: "停用服务" }).waitFor();
   // No grant yet, even though there is a current center session.
@@ -196,6 +260,105 @@ export async function management(page, context, local, uid) {
   assert.equal(await operation("/api/preferences", false), 403);
   assert.equal(await operation("/api/preferences"), 200);
   assert.equal((await api.goto(notes + "/api/profile")).status(), 200);
+  const editor = service.locator(".service-editor");
+  const saveInfo = async (name, address) => {
+    await editor.locator("summary").click();
+    await editor.locator("[name=name]").fill(name);
+    await editor.locator("[name=url]").fill(address);
+    await editor.getByRole("button", { name: "保存服务信息" }).click();
+    await service.getByRole("heading", { name }).waitFor();
+    await editor.locator("summary").waitFor();
+    await editor.locator("[name=url]").waitFor({ state: "hidden" });
+  };
+  const beforeEdit = await app();
+  const sessionToken = (await context.cookies(notes)).find(
+    (cookie) => cookie.name === "__Host-1017s",
+  ).value;
+  assert.equal(
+    (
+      await auth.createLogoutTransaction({
+        version: 1,
+        clientId: "notes",
+        clientSecret: secret,
+        sessionToken,
+        scope: "global",
+      })
+    ).ok,
+    true,
+  );
+  const pendingCount = async (table) =>
+    (
+      await db
+        .prepare(`SELECT count(*) n FROM ${table} WHERE app='notes'`)
+        .first()
+    ).n;
+  await saveInfo("云笔记", notes + "/");
+  assert.deepEqual(await app(), { ...beforeEdit, name: "云笔记" });
+  assert.equal((await api.goto(notes + "/api/profile")).status(), 200);
+  assert((await pendingCount("exits")) > 0);
+  const pending = await authorize(params);
+  const pendingCode = new URL(pending.headers.get("Location")).searchParams.get(
+    "code",
+  );
+  const update = { action: "update", id: "notes", name: "云笔记" };
+  assert.equal(await post({ ...update, url: url("pan") }), 409);
+  assert.equal(await post({ ...update, url: key }), 400);
+  assert.equal(await post({ ...update, url: notes + "/wrong" }), 400);
+  assert.equal(await post({ ...update, url: notes, csrf: rand() }), 403);
+  assert.deepEqual(await app(), { ...beforeEdit, name: "云笔记" });
+  assert((await pendingCount("codes")) > 0);
+  assert((await pendingCount("exits")) > 0);
+  assert.equal((await api.goto(notes + "/api/profile")).status(), 200);
+
+  const newOrigin = "https://memo.example.test";
+  await saveInfo("迁移笔记", newOrigin);
+  assert.deepEqual(await app(), {
+    ...beforeEdit,
+    name: "迁移笔记",
+    url: newOrigin + "/",
+    redirect: newOrigin + "/auth/callback",
+  });
+  for (const table of ["codes", "sessions", "exits"])
+    assert.equal(await pendingCount(table), 0);
+  assert.equal((await api.goto(notes + "/api/profile")).status(), 401);
+  assert.equal((await authorize(params)).status, 400);
+  assert.equal(
+    (await auth.exchangeCode({ ...exchange, code: pendingCode })).error.code,
+    "invalid_grant",
+  );
+  const migrated = await authorize({
+    ...params,
+    redirect_uri: newOrigin + "/auth/callback",
+  });
+  assert.equal(migrated.status, 303);
+  const newCallback = new URL(migrated.headers.get("Location"));
+  assert.equal(newCallback.origin, newOrigin);
+  const migratedSession = await auth.exchangeCode({
+    ...exchange,
+    redirectUri: newOrigin + "/auth/callback",
+    code: newCallback.searchParams.get("code"),
+  });
+  assert.equal(migratedSession.ok, true);
+  assert.equal(migratedSession.data.user.id, uid);
+  assert.equal(migratedSession.data.user.role, "member");
+  assert.deepEqual(migratedSession.data.user.permissions, ["write"]);
+  const sortedApps = await auth.getAuthorizedApps({
+    version: 1,
+    clientId: "notes",
+    clientSecret: secret,
+    sessionToken: migratedSession.data.sessionToken,
+  });
+  assert.deepEqual(
+    sortedApps.data.apps.map(({ id }) => id),
+    ["pan", "chat", "notes"],
+  );
+  await saveInfo("工作笔记", notes + "/");
+  await api.goto(deep);
+  await api.waitForURL(deep);
+  assert.equal((await api.goto(notes + "/api/profile")).status(), 200);
+  console.log(
+    "PASS service rename, domain migration, preserved grants and revoked sessions",
+  );
   assert.equal(await operation("/auth/logout"), 200);
   assert.equal((await api.reload()).status(), 401);
   await api.goto(deep);
@@ -240,9 +403,12 @@ export async function management(page, context, local, uid) {
   );
   await page.getByRole("link", { name: "已保存，返回服务管理" }).click();
   assert(!(await page.content()).includes(generated));
+  assert.deepEqual(await orderedIds(), ["pan", "chat", "notes", "generated"]);
   const audit = JSON.stringify(
     (await db.prepare("SELECT event FROM audit").all()).results,
   );
+  assert.equal(audit.match(/app\.update:notes/g)?.length, 3);
+  assert.equal(audit.match(/app\.reorder/g)?.length, 2);
   assert(!audit.includes(secret) && !audit.includes(generated));
   await api.close();
   await db.prepare("DELETE FROM limits").run();

@@ -1,6 +1,6 @@
 import { rand, hash, sql, now, need, valid } from "./src/common.js";
 import { validUsername } from "./src/password.js";
-function registration({ id, name, url, redirect }, center) {
+function serviceInfo({ id, name, url }, center) {
   need(typeof id === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(id));
   need(
     typeof name === "string" &&
@@ -13,12 +13,11 @@ function registration({ id, name, url, redirect }, center) {
   need(
     parsed.protocol === "https:" &&
       parsed.origin !== center &&
-      parsed.origin + "/" === url,
+      (parsed.origin + "/" === url || parsed.origin === url),
   );
-  need(
-    redirect === parsed.origin + "/auth/callback" && redirect.length <= 2048,
-  );
-  return { id, name, url, redirect };
+  const redirect = parsed.origin + "/auth/callback";
+  need(redirect.length <= 2048);
+  return { id, name, url: parsed.origin + "/", redirect };
 }
 
 export async function registerApp(
@@ -29,7 +28,8 @@ export async function registerApp(
   audit = null,
   enabled = false,
 ) {
-  const { id, name, url, redirect } = registration(input, center);
+  const { id, name, url, redirect } = serviceInfo(input, center);
+  need(input.url === url && input.redirect === redirect);
   need(valid(secret));
   const insert = sql(db)(
     "INSERT INTO apps(id,name,url,redirect,digest,enabled) VALUES(?,?,?,?,?,?)",
@@ -42,6 +42,41 @@ export async function registerApp(
   );
   try {
     await db.batch([insert, ...(audit ? [audit] : [])]);
+  } catch (e) {
+    if (String(e.message).includes("UNIQUE constraint failed"))
+      need(false, "conflict");
+    throw e;
+  }
+}
+
+export async function updateApp(db, input, center, audit) {
+  const { id, name, url, redirect } = serviceInfo(input, center);
+  const q = sql(db);
+  // Check the current addresses inside the batch so concurrent edits cannot
+  // leave sessions from a previous domain active.
+  const statements = ["codes", "sessions", "exits"].map((table) =>
+    q(
+      "DELETE FROM " +
+        table +
+        " WHERE app=? AND EXISTS (SELECT 1 FROM apps WHERE id=? AND (url IS NOT ? OR redirect IS NOT ?))",
+      id,
+      id,
+      url,
+      redirect,
+    ),
+  );
+  statements.push(
+    q(
+      "UPDATE apps SET name=?,url=?,redirect=? WHERE id=?",
+      name,
+      url,
+      redirect,
+      id,
+    ),
+    audit,
+  );
+  try {
+    await db.batch(statements);
   } catch (e) {
     if (String(e.message).includes("UNIQUE constraint failed"))
       need(false, "conflict");

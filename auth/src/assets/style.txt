@@ -597,6 +597,12 @@ dd { margin: 3px 0 16px; font-weight: 600; }
 .service-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .service-header > div { min-width: 0; flex: 1 1 180px; }
 .service-header form { padding: 0; }
+.service-sort-help { font-size: 13px; }
+.service-header .service-sort-handle { flex: none; width: 36px; height: 40px; padding: 0; margin: 0; color: var(--sub); cursor: grab; touch-action: none; user-select: none; }
+.service-sort-handle span { width: 14px; height: 21px; background: radial-gradient(circle, currentColor 1.5px, transparent 2px) 0 0 / 7px 7px; }
+.service-sort-handle[aria-disabled="true"] { opacity: .5; cursor: wait; }
+.service.sorting { border-color: var(--hot); opacity: .75; }
+.service.sorting .service-sort-handle { cursor: grabbing; }
 .service dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px 0 0; margin: 9px 0 14px; }
 .service dl dd { margin-bottom: 0; font-size: 14px; font-weight: 500; }
 .service details { padding: 10px 0; border-block: 1px solid var(--line); margin: 8px 0 18px; }

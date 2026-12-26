@@ -31,6 +31,13 @@ test("本地管理命令与密钥独立性", async () => {
     );
     await call("owner", "owner");
     await call("invite", "member");
+    // Simulate a database created before the service order migration.
+    await db.exec("DROP TABLE app_order;");
+    assert.equal(await initializeLocalDatabase(db), false);
+    assert.equal(
+      (await db.prepare("SELECT count(*) n FROM app_order").first()).n,
+      0,
+    );
     assert.equal(await initializeLocalDatabase(db), false);
     assert.deepEqual(
       (

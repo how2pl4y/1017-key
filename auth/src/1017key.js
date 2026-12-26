@@ -63,7 +63,7 @@ async function call(env, method, x) {
       data = {
         apps: (
           await q(
-            "SELECT id,name,url,NULL icon FROM apps JOIN grants ON app=id WHERE uid=? AND enabled=1 ORDER BY id",
+            "SELECT id,name,url,NULL icon FROM apps JOIN grants ON grants.app=id LEFT JOIN app_order ON app_order.app=apps.id WHERE uid=? AND enabled=1 ORDER BY app_order.position IS NULL,app_order.position,apps.id",
             row.id,
           ).all()
         ).results,

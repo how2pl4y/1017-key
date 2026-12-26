@@ -992,7 +992,7 @@ export default {
           content += "</div>";
         } else if (p.endsWith("apps")) {
           const apps = await list(
-            "SELECT app,role,permissions,name,enabled,url FROM grants JOIN apps ON apps.id=app WHERE uid=? ORDER BY name",
+            "SELECT grants.app,role,permissions,name,enabled,url FROM grants JOIN apps ON apps.id=grants.app LEFT JOIN app_order ON app_order.app=apps.id WHERE uid=? ORDER BY app_order.position IS NULL,app_order.position,apps.id",
           );
           content +=
             "<p>" +

@@ -1,5 +1,10 @@
 import { rand, hash, need, valid, sql } from "./common.js";
-import { registerApp, grantStatement, inviteUser } from "../admin.js";
+import {
+  registerApp,
+  updateApp,
+  grantStatement,
+  inviteUser,
+} from "../admin.js";
 import { escapeHtml as esc } from "./layout.js";
 
 const field = (name, value) =>
@@ -9,6 +14,31 @@ export async function adminMutation(db, body, center, audit) {
   const q = sql(db);
   const { action, id } = body;
   if (action === "invite") return inviteUser(db, body.username, false, audit);
+  if (action === "reorder") {
+    need(
+      Array.isArray(body.order) &&
+        body.order.every(
+          (id) => typeof id === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(id),
+        ),
+    );
+    const registered = (await q("SELECT id FROM apps").all()).results;
+    const ordered = new Set(body.order);
+    need(
+      ordered.size === body.order.length &&
+        ordered.size === registered.length &&
+        registered.every(({ id }) => ordered.has(id)),
+      "conflict",
+    );
+    await db.batch([
+      q("DELETE FROM app_order"),
+      q(
+        "INSERT INTO app_order(app,position) SELECT value,key FROM json_each(?)",
+        JSON.stringify(body.order),
+      ),
+      audit("app.reorder"),
+    ]);
+    return;
+  }
   need(typeof id === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(id));
   if (action === "register") {
     need(typeof body.secret === "string");
@@ -19,6 +49,10 @@ export async function adminMutation(db, body, center, audit) {
     return { secret };
   }
   need(await q("SELECT id FROM apps WHERE id=?", id).first());
+  if (action === "update") {
+    await updateApp(db, body, center, audit("app.update:" + id));
+    return;
+  }
   let statements;
   if (action === "enable" || action === "disable") {
     statements = [
@@ -78,7 +112,9 @@ export async function adminMutation(db, body, center, audit) {
 export async function adminPage(db, hidden) {
   const q = sql(db);
   const apps = (
-    await q("SELECT id,name,url,redirect,enabled FROM apps ORDER BY id").all()
+    await q(
+      "SELECT id,name,url,redirect,enabled FROM apps LEFT JOIN app_order ON app_order.app=apps.id ORDER BY app_order.position IS NULL,app_order.position,apps.id",
+    ).all()
   ).results;
   const grants = (
     await q(
@@ -117,10 +153,22 @@ export async function adminPage(db, hidden) {
     apps.length +
     "</span></h2>";
   if (!apps.length) html += "<p>暂无服务。</p>";
+  if (apps.length > 1)
+    html +=
+      '<p id="service-sort-help" class="service-sort-help">拖动排序手柄调整显示顺序，松开后自动保存。也可用上下方向键移动。</p>';
+  html += "<div data-service-list>" + hidden;
   for (const app of apps) {
     const id = field("id", app.id);
     html +=
-      '<article class="service"><div class="service-header"><div><h3>' +
+      '<article class="service" data-app-id="' +
+      esc(app.id) +
+      '"><div class="service-header">' +
+      (apps.length > 1
+        ? '<button type="button" class="service-sort-handle" data-sort-handle aria-label="调整 ' +
+          esc(app.name) +
+          ' 的排序" aria-describedby="service-sort-help" title="拖动排序"><span aria-hidden="true"></span></button>'
+        : "") +
+      "<div><h3>" +
       esc(app.name) +
       " <small>" +
       esc(app.id) +
@@ -138,7 +186,19 @@ export async function adminPage(db, hidden) {
       esc(app.url) +
       "</dd></div><div><dt>精确回调地址</dt><dd>" +
       esc(app.redirect) +
-      "</dd></div></dl><details><summary>轮换应用密钥</summary><p>请输入新的随机密钥，旧密钥将立即失效。</p>" +
+      '</dd></div></dl><details class="service-editor"><summary>编辑服务信息</summary><p>应用标识保持固定。更换域名时，回调地址将自动更新，该应用的登录会话将失效，请同步更新业务端 APP_ORIGIN。</p>' +
+      form(
+        "update",
+        id +
+          '<label>显示名称<input name="name" required maxlength="128" value="' +
+          esc(app.name) +
+          '"></label>' +
+          '<label>正式服务地址<input name="url" type="url" required maxlength="2048" value="' +
+          esc(app.url) +
+          '"></label>',
+        "保存服务信息",
+      ) +
+      "</details><details><summary>轮换应用密钥</summary><p>请输入新的随机密钥，旧密钥将立即失效。</p>" +
       form(
         "rotate",
         id + secretInput.replace('name="secret"', 'name="secret" required'),
@@ -172,5 +232,5 @@ export async function adminPage(db, hidden) {
       ) +
       "</details></article>";
   }
-  return html;
+  return html + "</div>";
 }
