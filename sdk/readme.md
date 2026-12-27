@@ -9,13 +9,13 @@
 > **任务：将指定应用的人类 Web 登录接入 1017K 统一通行证。**
 >
 > 1. 先读目标应用 README，明确已有登录方式、会话、角色/权限组、公开路由、用户数据归属和 API 凭据。实施时再核对实际服务端入口、鉴权中间件、路由、数据库和部署配置。对 README 未说明的规则，标记待核实；勿凭项目名称推断。
-> 2. 提交一张路由与权限矩阵，逐项列出访问者、原鉴权、中心应用角色及所需权限、业务资源归属或成员资格、对应验证方式。区分公开功能、需要登录的普通功能、管理员功能、外部脚本/API、Webhook、MCP 和长连接。保留原有公开范围、业务限制及管理边界。
+> 2. 提交一张路由与权限矩阵，逐项列出访问者、原鉴权、标准权限组及应用端映射的功能权限、业务资源归属或成员资格、对应验证方式。区分公开功能、需要登录的普通功能、管理员功能、外部脚本/API、Webhook、MCP 和长连接。保留原有公开范围、业务限制及管理边界。
 > 3. 规划稳定的身份映射。用中心返回的 `user.id` 关联原业务账号 ID，核对既有账号和数据归属，给出明确的映射、冲突和迁移方案。共享工作区按原规则共享，隔离空间按原账号、租户或组织隔离。不得以用户名相同直接合并账号或自动赋予管理权限。
-> 4. 按第 2 节准备应用登记信息、角色及权限清单，由中心管理员登记并授权。应用角色与中心全局管理员为不同权限域；应用 `admin`、`owner` 等角色本身不授予中心服务管理权限。普通用户在通行证的应用授权页仅查看管理员授予的应用、角色和权限。
-> 5. 按第 3 节接入同源认证路由。在实际服务端入口优先调用 `key.handle(request)`；保护页面使用 page 模式，API、文件流和长连接握手使用 API 模式。每个受保护服务端入口按明确的角色、权限、资源归属判定；浏览器写操作校验 CSRF。拒绝未授权、失效和异常状态，不能依靠前端隐藏按钮实施鉴权。
+> 4. 按本手册的权限组规范与第 2 节准备应用登记信息和标准组授权清单，由中心管理员登记并授权。只有特殊需求的应用才需中心配置自定义权限组或详细功能权限。普通用户在通行证的应用授权页只读查看授权信息。
+> 5. 按第 3 节接入同源认证路由。在实际服务端入口优先调用 `key.handle(request)`；保护页面使用 page 模式，API、文件流和长连接握手使用 API 模式。各应用在 `1017k.js` 接入层自行定义、映射并校验权限组对应的功能权限及资源归属；未登录和无授权用户按 `guest` 处理。浏览器写操作校验 CSRF，受保护入口拒绝权限不足、失效和异常状态，不能依靠前端隐藏按钮实施鉴权。
 > 6. 把现有**人类登录**切换为中心登录，核对旧登录入口、旧 Cookie、Basic Auth、客户端角色参数是否会绕过新鉴权；既有机器 Token、Webhook 签名、公开分享密码、服务间调用与客户端协议按原用途保留及单独校验。需要迁移或淘汰的人类旧凭据，应在新登录验收后依据明确方案处理。
 > 7. 已有权限组、用户组、会话/群组成员关系、文件或邮箱权限、配额与限流仍由业务层负责，与中心应用授权同时满足。按实际需要加入统一登录入口及 SDK 账号菜单，保持原应用的功能、数据、品牌及页面布局。
-> 8. 实测匿名、未授权用户、普通角色、业务管理员、资源越权、撤权/停用、注销、过期会话、中心不可用、CSRF 和原有公开/机器接口。验收通过后，依据任务明确的提交及发布授权进行交付；记录 Git SHA、部署结果、实际角色权限矩阵和仍需管理员配置的项目。
+> 8. 实测匿名及未授权的 `guest`、显式授予的 `guest`、`user`、`admin`、适用时的自定义组、资源越权、撤权/停用、注销、过期会话、中心不可用、CSRF 和原有公开/机器接口。验收通过后，依据任务明确的提交及发布授权进行交付；记录 Git SHA、部署结果、实际角色权限矩阵和仍需管理员配置的项目。
 
 ### 已调研项目的接入画像（仅依据各项目 README.md）
 
@@ -36,14 +36,22 @@
 | Telegraph-Image-worker | 可选公开上传或上传专用 Basic Auth，后台 Basic Auth/会话；管理员兼有上传权限；公开文件及白名单/审查/防盗链 | 区分上传者与管理者，明确上传、管理记录、删除、审查等权限；保留配置允许的公开上传、历史直链及内容访问规则。 |
 | MiSub | Pages 后台密码/会话；公开订阅链接使用可重置的 linkId；外部管理 API 使用 Bearer Token，另有 Cron Secret | 管理面板与公开订阅链接分开保护；保留外部管理 API 和定时任务凭据、链接撤销机制。确认 Pages 服务端入口能使用命名 Service Binding 后再选实施方案。 |
 
-### 统一角色与权限的约定
+### 统一权限组规范
 
-- **中心全局管理员**通过中心独立授予的管理身份访问「服务管理」并登记、编辑、启停服务、轮换应用密钥、授予或撤销用户应用权限。普通用户的中心「应用授权」页面仅显示自己的授权信息。
-- **业务角色**来自当前应用的 `user.role`，为一个精确匹配的字符串，如 `admin`、`member`、`reader`、`uploader`。同一人在不同应用可具有不同角色。业务角色不产生中心管理身份。
-- **业务权限**来自当前应用的 `user.permissions` 字符串数组；由管理员针对该应用、该用户明确授予。例如 `read,write` 或 `chat.read,chat.send,chat.delete`。权限大小写精确匹配，角色没有隐式继承或通配权限。中心填写权限时使用逗号分隔且不添加空格（最多 64 项，每项最多 64 字符）。
-- 既有权限组可以将组内功能权限映射至本应用权限清单。涉及群组、邮箱、笔记本、文件、租户等具体对象的 ACL 和归属仍由业务服务校验，不能只凭应用级角色读取其他用户的数据。
-- 推荐在登记前形成“角色 → 权限 → 操作/路由 → 业务资源校验”四列矩阵，每个应用单独定义。角色不足、缺少权限或资源归属不符时统一拒绝。未确认的权限默认不授予。
-- `getApps(request)` 按中心管理员保存的服务顺序返回可访问应用的列表；`getUser(request)` 返回当前应用的用户角色和权限。应用之间不得共用其他应用的权限判定或跨域会话 Cookie。
+| 权限组 | 权限范围 |
+| --- | --- |
+| `admin` | 管理员，拥有全部应用及管理权限，包括中心管理和各应用的管理功能。 |
+| `user` | 普通用户，拥有已获授权应用的普通使用权限。 |
+| `guest` | 访客，仅拥有应用明确开放的公开访问权限。 |
+
+未登录、无应用授权或被撤销应用授权的访问者统一按该应用的 `guest` 处理。应用可没有公开功能。
+
+- **1017K 中心**默认管理标准权限组的授予、变更及撤销。特殊应用可使用中心保留的自定义权限分组和详细功能权限管理能力。
+- **应用端**通过 `1017k.js` 接入层获取可信组名 `user.role`，自行定义、映射、校验各组的功能权限。默认使用标准组即可，详细权限数组 `user.permissions` 可为空。特殊应用可利用中心授予的自定义组及详细权限项，名称大小写精确匹配，每项最多 64 字符，最多 64 个详细权限项。
+- 每个应用建立“权限组 → 功能权限 → 操作/路由 → 业务资源校验”矩阵。群组、邮箱、笔记本、文件、租户等资源的 ACL 和归属仍由业务服务校验。未识别的组仅有公开访问权限，缺少功能权限或业务资源校验不通过时拒绝受保护操作。
+- `getApps(request)` 按中心保存的服务顺序返回已授权的应用列表；`getUser(request)` 返回当前应用已验证的身份和组名。应用之间不得共用其他应用的权限判定或跨域会话 Cookie。
+
+当前 v1 兼容配置中，中心管理身份和各应用的组名分别存储。为全局 `admin` 配置中心管理身份及所有应用的 `admin` 授权，新增应用时补齐授权。全局 `admin` 变更或撤销时同步更新中心管理身份及全部应用授权。既有角色名称只有在明确的业务映射或自定义组配置中才获得对应权限。SDK 身份接口仍保留原会话、401、403 和 503 语义；应用端据此提供公开功能并拒绝未经有效认证和授权的受保护操作。
 
 ## 1. 检查目标业务项目
 
@@ -95,16 +103,16 @@
 
 ### 交接顺序
 
-1. 接入 agent 向管理员提供四项登记信息、待验收账号的中心用户名、应用角色和权限。
+1. 接入 agent 向管理员提供四项登记信息、待验收账号的中心用户名及所需标准权限组。特殊应用另行提供自定义组、详细权限及映射清单。
 2. 管理员登录 `/account`，进入「服务管理」`/account/admin` 并登记服务。应用密钥框留空时由中心生成，成功时仅显示一次；也可由操作者预先生成后输入。重复登记返回 409，既有记录不会覆盖。
 3. 有权限的业务操作者在 Worker → Settings → Variables and Secrets 中将匹配的 APP_SECRET 及独立 TX_SECRET 注入为 Secret。两者均须为随机 32 字节的无填充 base64url（43 字符），分别生成，可使用下方命令。原始值通过受控渠道交付，避免进入 Git、日志与浏览器代码。
-4. 管理员在服务卡片填写已有用户名、应用角色及逗号分隔的权限（例如 `read,write`），点击「授予或更新权限」，然后「启用服务」。新服务创建时默认为停用。
+4. 管理员在当前 v1 服务卡片填写已有用户名、应用角色（例如 `user`），默认将详细权限留空，点击「授予或更新权限」，然后「启用服务」。特殊应用可填写自定义组及逗号分隔的权限（例如 `read,write`）。新服务创建时默认为停用。
 
 ```sh
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
 ```
 
-中心只保存 APP_SECRET 摘要。若需轮换，在管理卡片明确填写新的 APP_SECRET，点击「确认轮换密钥」，同步更新业务 Secret。TX_SECRET 由业务端维护，无需交给中心。应用角色仅用于业务权限；全局管理身份由中心独立授权，普通用户的中心应用授权页面为只读。
+中心只保存 APP_SECRET 摘要。若需轮换，在管理卡片明确填写新的 APP_SECRET，点击「确认轮换密钥」，同步更新业务 Secret。TX_SECRET 由业务端维护，无需交给中心。权限组及当前 v1 全局管理员的授权配置遵循本手册的统一权限组规范，普通用户的中心应用授权页面为只读。
 
 应用更名或更换域名时，由中心全局管理员在服务卡片的「编辑服务信息」中修改显示名称或正式服务地址。中心自动生成新的 `/auth/callback` 地址。仅更名保留现有会话，域名变更使该应用的既有会话、授权码和退出事务失效。业务端同步配置新域名及 `APP_ORIGIN` 并重新发布，继续使用原 `APP_ID`、密钥和用户授权。
 
@@ -112,7 +120,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 
 复制 `1017k.js` 到已有 Worker 服务端目录（例如 `src/1017k.js`）。每个请求创建 `create1017Key(env)` 并先调用 `handle(request)`，取得认证路由响应即返回。按原有业务路由继续处理其他请求。
 
-下面的完整 Worker 示例可直接运行，展示公开页、受保护工作区、身份 API 和写操作。接入真实业务时替换示例路径和回调中的业务实现。
+下面的完整 Worker 示例可直接运行，展示公开页、受保护工作区、身份 API 和应用端权限映射。标准组 `admin`、`user` 具有工作区和偏好设置权限，管理接口仅向 `admin` 开放，`guest` 仅可访问公开页。示例还包含特殊应用的自定义 `member` 组及 `write` 权限映射，以说明扩展授权的用法。接入真实业务时替换示例路径和回调中的业务实现。
 
 <!-- worker-example -->
 ```js
@@ -123,6 +131,21 @@ const htmlHeaders = {
   ...privateHeaders,
   "Content-Type": "text/html;charset=utf-8",
 };
+
+// 应用端定义组对应的功能权限，中心标准组无需额外下发功能权限。
+function can(key, user, permission) {
+  const standard = {
+    admin: ["workspace", "preferences.write", "manage"],
+    user: ["workspace", "preferences.write"],
+    guest: [],
+  };
+  if (Object.hasOwn(standard, user.role))
+    return standard[user.role].includes(permission);
+  // 特殊应用可显式映射中心自定义组及额外授予的权限。
+  return user.role === "member" &&
+    (permission === "workspace" ||
+      (permission === "preferences.write" && key.hasPermission(user, "write")));
+}
 
 export default {
   async fetch(request, env) {
@@ -148,23 +171,34 @@ export default {
     if (pathname === "/workspace" || pathname.startsWith("/workspace/")) {
       return key.protect(
         request,
-        () => new Response(
-          '<a href="/auth/account">管理账号</a><h1>我的工作区</h1>',
-          { headers: htmlHeaders },
-        ),
+        (user) => can(key, user, "workspace")
+          ? new Response(
+              '<a href="/auth/account">管理账号</a><h1>我的工作区</h1>',
+              { headers: htmlHeaders },
+            )
+          : key.errorResponse(new AuthError("forbidden")),
         { mode: "page" },
       );
     }
     if (pathname === "/api/profile" && request.method === "GET") {
       return key.protect(request, (user) =>
-        Response.json({ user }, { headers: privateHeaders }),
+        can(key, user, "workspace")
+          ? Response.json({ user }, { headers: privateHeaders })
+          : key.errorResponse(new AuthError("forbidden")),
+      );
+    }
+    if (pathname === "/api/admin" && request.method === "GET") {
+      return key.protect(request, (user) =>
+        can(key, user, "manage")
+          ? Response.json({ allowed: true }, { headers: privateHeaders })
+          : key.errorResponse(new AuthError("forbidden")),
       );
     }
     if (pathname === "/api/preferences" && request.method === "POST") {
       return key.protect(
         request,
         async (user) => {
-          if (!(await key.verifyCsrf(request)))
+          if (!can(key, user, "preferences.write") || !(await key.verifyCsrf(request)))
             return key.errorResponse(new AuthError("forbidden"));
           // 这里继续校验 user.id 对应的业务记录归属与租户。
           const preference = await request.text();
@@ -173,7 +207,6 @@ export default {
           // 在这里调用原业务写入逻辑，按 user.id 保存设置。
           return Response.json({ saved: preference }, { headers: privateHeaders });
         },
-        { permission: "write" },
       );
     }
     return new Response("Not found", { status: 404 });
@@ -188,19 +221,26 @@ export default {
 | API | 用法 |
 | --- | --- |
 | `key.requireUser(request, { mode: "page" })` | 验证身份，仅顶层 GET 页面导航在缺少会话时跳转登录 |
-| `key.requireUser(request, { role: "admin", permission: "write" })` | 角色与权限都满足才通过，API 默认返回 JSON 错误 |
+| `key.requireUser(request, { role: "admin" })` | 校验已登录账号的标准管理员组，API 默认返回 JSON 错误 |
+| `key.requireUser(request, { role: "editor", permission: "write" })` | 特殊应用校验中心授予的自定义组及详细权限，两者均须满足 |
 | `key.requireRole(request, role)` / `key.requirePermission(request, permission)` | 验证单个角色或权限，并检查返回的 `ok` |
-| `key.hasRole(user, role)` / `key.hasPermission(user, permission)` | 对已验证用户执行精确匹配 |
+| `key.hasRole(user, role)` / `key.hasPermission(user, permission)` | 对已验证用户的中心组名或详细权限执行精确匹配 |
 | `key.hasAnyPermission(user, permissions)` / `key.hasAllPermissions(user, permissions)` | 任一或全部明确权限匹配（传入非空数组） |
 | `key.protect(request, handler, options)` | 验证后执行原业务 handler，业务异常由原应用处理 |
 
-例如有多个角色但要求明确写权限的功能，应先取得已验证用户，再判断应用权限及本地业务资源：
+标准组权限由应用接入层映射；SDK 的 `requireUser` 和 `hasRole` 等方法执行身份验证和精确组名匹配，详细权限匹配方法用于特殊应用的中心授权项。公开路由可直接提供公开功能，缺少会话时有效权限组为 `guest`；受保护入口须先验证身份并检查有效组的功能权限。已登录的 `guest` 同样不能访问受保护的普通或管理功能。
+
+例如特殊应用要求中心授予明确的文件写权限时，应先取得已验证用户，再判断详细权限及本地业务资源：
 
 ```js
 const guard = await key.requireUser(request);
 if (!guard.ok) return guard.response;
 const { user } = guard;
-if (!key.hasAllPermissions(user, ["files.read", "files.write"]))
+if (
+  user.role !== "admin" &&
+  !(user.role === "editor" &&
+    key.hasAllPermissions(user, ["files.read", "files.write"]))
+)
   return key.errorResponse(new AuthError("forbidden"));
 if (!(await key.verifyCsrf(request)))
   return key.errorResponse(new AuthError("forbidden"));
@@ -293,15 +333,17 @@ async function signOut() {
 
 | 验收步骤 | 预期结果 |
 | --- | --- |
-| 匿名访问保护 API | 401 |
+| 未登录、无应用授权或显式 `guest` 访问公开功能 | 允许访问应用明确开放的内容 |
+| 未登录、无应用授权或显式 `guest` 访问保护 API | 拒绝，按身份与授权状态返回 401 或 403 |
 | 从 `/workspace/deep?q=1` 登录 | 返回相同路径与查询串 |
 | 授权账号读写原业务数据 | 保留数据归属和权限校验；无写权限、错误 CSRF、跨 Origin 403 |
 | 未授权账号、错误回调或 APP_SECRET | 拒绝登录，无法建立应用会话 |
-| 普通角色、业务管理员、中心管理员 | 按应用权限矩阵逐项拒绝越权；普通用户无法访问中心服务管理或修改应用授权 |
+| 标准 `admin`、`user`、`guest` | `admin` 拥有全部应用及管理功能，`user` 仅有普通使用权限，`guest` 仅有公开访问权限，逐项验证各应用权限映射 |
+| 特殊应用的自定义组及详细权限 | 按应用定义的映射验证，未映射权限拒绝受保护操作 |
 | 存量账号与业务资源 | 身份映射正确，其他用户资源、群组、邮箱及租户访问仍受原 ACL 限制 |
 | 原公开页面、分享、机器 API、Webhook 与长连接 | 保留原验证和资源限制，受保护入口的撤权及失效处理可验证 |
 | 退出本应用 | 随后保护 API 401；公开退出页可访问 |
-| 管理员停用服务、撤销授权 | 拒绝后续会话验证及重新登录 |
+| 变更权限组、撤销授权、停用服务 | 更新有效权限；撤销授权后按 `guest` 处理并拒绝后续受保护访问；停用服务拒绝后续会话验证及重新登录 |
 | 使用浏览器账号 UI | 登录入口、头像回退、账号菜单及退出操作正常；桌面、窄屏和异常状态均可操作 |
 
 交付时填写实际仓库、生产分支、业务 Git SHA、Cloudflare 构建和部署 SHA、实际 HTTPS 地址及逐项实测结果。缺少目标仓库访问、管理后台权限、实际运行时 Secrets 或绑定时，说明具体所需的操作者和操作，按实现、发布、验证状态交接。
