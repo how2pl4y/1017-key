@@ -71,6 +71,26 @@ export default {
       ).run();
   },
   async fetch(r, env) {
+    if ((r.method === "GET" || r.method === "HEAD") &&
+        new URL(r.url).pathname === "/.well-known/assetlinks.json") {
+      const associations = [
+        {
+          "relation": ["delegate_permission/common.get_login_creds"],
+          "target": {
+            "namespace": "android_app",
+            "package_name": "io.github.how2pl4y.echo1017",
+            "sha256_cert_fingerprints": ["FC:F5:EB:C5:53:49:CA:EC:F3:62:BA:75:1B:C3:AE:E5:44:72:2D:C6:E4:35:6B:48:C6:9C:98:50:30:84:02:8B"]
+          }
+        }
+      ];
+      return new Response(r.method === "HEAD" ? null : JSON.stringify(associations), {
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "public, max-age=300",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
     const turn = env.TURNSTILE === "on",
       headers = new Headers({
         "Cache-Control": "no-store",
