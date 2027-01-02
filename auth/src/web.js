@@ -80,7 +80,7 @@ export default {
           "target": {
             "namespace": "android_app",
             "package_name": "io.github.how2pl4y.echo1017",
-            "sha256_cert_fingerprints": ["FC:F5:EB:C5:53:49:CA:EC:F3:62:BA:75:1B:C3:AE:E5:44:72:2D:C6:E4:35:6B:48:C6:9C:98:50:30:84:02:8B"]
+            "sha256_cert_fingerprints": ["40:76:FB:E6:19:44:3E:EE:D3:90:CF:62:A5:EE:81:36:D9:A6:10:32:68:4C:5A:76:C0:88:97:37:D1:04:73:93"]
           }
         }
       ];
