@@ -749,10 +749,16 @@ dd { margin: 3px 0 16px; font-weight: 600; }
 @media (forced-colors: active) {
   button, input, select, textarea, [aria-current] { border: 1px solid ButtonText; }
 }
+.account form > .grant-search { flex-basis: 100%; }
+.grant-search [role=listbox] { max-height: 220px; overflow-y: auto; margin-top: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.grant-search [role=option] { padding: 11px 14px; cursor: pointer; overflow-wrap: anywhere; white-space: pre-wrap; }
+.grant-search [role=option]:hover, .grant-search [aria-selected=true] { background: var(--tint); color: var(--hot); }
+.grant-search small:not(:empty) { margin-top: 6px; }
+.accounts .account-row .service-status { margin: 0; }
 .accounts { scroll-margin-top: 16px; }
 .accounts .account-row { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); }
 .accounts .account-row b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.accounts .account-row > span:last-child { color: var(--hot); font-size: 14px; }
+.accounts a.account-row > span:last-child { color: var(--hot); font-size: 14px; }
 .accounts details { padding: 14px 0; border-top: 1px solid var(--line); }
 .accounts details:last-child { padding-bottom: 0; }
 .accounts .account-delete summary, .accounts .account-delete button { color: var(--danger); }

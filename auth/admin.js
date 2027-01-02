@@ -135,6 +135,23 @@ export async function inviteUser(db, username, owner = false, audit = null) {
   return { invite };
 }
 
+export async function setUserEnabled(db, uid, enabled, audit) {
+  const q = sql(db);
+  // Clear sessions from older disabled accounts before re-enabling them too.
+  // A repeated enable must leave an already active account untouched.
+  const statements = [
+    q(
+      "DELETE FROM masters WHERE uid=? AND (?=0 OR EXISTS(SELECT 1 FROM users WHERE id=? AND enabled=0))",
+      uid,
+      enabled ? 1 : 0,
+      uid,
+    ),
+    q("UPDATE users SET enabled=? WHERE id=?", enabled ? 1 : 0, uid),
+  ];
+  if (audit) statements.push(audit);
+  await db.batch(statements);
+}
+
 export async function admin(
   db,
   op,
@@ -182,8 +199,8 @@ export async function admin(
   ).id;
   if (op === "grant") {
     await grantStatement(db, u, id, role, permissions).run();
-  } else if (op === "disable")
-    await q("UPDATE users SET enabled=0 WHERE id=?", u).run();
+  } else if (op === "disable" || op === "enable")
+    await setUserEnabled(db, u, op === "enable");
   else if (op === "administrator")
     await q("INSERT OR IGNORE INTO administrators(uid) VALUES(?)", u).run();
   else if (op === "revoke")

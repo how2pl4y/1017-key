@@ -844,6 +844,17 @@ export default {
             ? "/account/admin?uid=" + Q.get("uid") + "#accounts"
             : Q.get("next") === "security" ? "/account/security" : "/account",
         );
+      if (p === "/account/admin/usernames") {
+        need(me?.administrator, "forbidden");
+        need(!post, "method");
+        const term = Q.get("q")?.trim();
+        need(term && term.length <= 128);
+        const { results } = await q(
+          "SELECT username FROM users WHERE enabled=1 AND instr(lower(username), lower(?1))>0 ORDER BY username=?1 DESC, instr(lower(username), lower(?1)), username COLLATE NOCASE, id LIMIT 10",
+          term,
+        ).all();
+        return json(results.map(({ username }) => username));
+      }
       if (p === "/account/admin") {
         if (!me && !post) return login(p);
         need(me?.administrator, "forbidden");
@@ -853,7 +864,7 @@ export default {
             body.action.startsWith("user.")
           ) {
             if (
-              ["user.password", "user.recovery", "user.delete"].includes(
+              ["user.password", "user.recovery", "user.delete", "user.enable", "user.disable"].includes(
                 body.action,
               )
             )

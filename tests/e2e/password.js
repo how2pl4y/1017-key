@@ -65,10 +65,10 @@ async function register(page, code, password, user = username) {
   await page.waitForURL(deep);
   return recovery;
 }
-async function login(page, password, success = true) {
+async function login(page, password, success = true, account = username) {
   await page.goto(deep);
   await page.waitForFunction(() => !!window.__token);
-  await page.locator("[name=username]").fill(username);
+  await page.locator("[name=username]").fill(account);
   await page.locator("[name=password]").fill(password);
   const token = await page.evaluate(() => window.__token);
   await page.locator("[name=password]").press("Enter");
@@ -226,9 +226,15 @@ try {
     .locator("article.service")
     .filter({ hasText: "1017Pan" });
   await service.locator(".grant-editor > summary").click();
-  await service
-    .locator("input[name=username]:not([type=hidden])")
-    .fill("普通用户");
+  const lookup = service.getByRole("combobox");
+  await lookup.fill("普通");
+  await service.getByRole("option", { name: "普通用户" }).click();
+  assert.equal(await lookup.inputValue(), "普通用户");
+  await lookup.fill("通用");
+  await service.getByRole("option", { name: "普通用户" }).waitFor();
+  await lookup.press("ArrowDown");
+  await lookup.press("Enter");
+  assert.equal(await lookup.inputValue(), "普通用户");
   assert.equal(await service.locator("[name=role]").inputValue(), "user");
   assert.equal(
     await service.locator("[name=permissions]").getAttribute("placeholder"),
@@ -243,6 +249,10 @@ try {
   await register(member, memberInvite, firstPassword, "普通用户");
   assert.equal(await api(member), 200);
   assert.equal((await member.goto(key + "/account/admin")).status(), 403);
+  assert.equal(
+    (await member.goto(key + "/account/admin/usernames?q=test")).status(),
+    403,
+  );
   console.log(
     "PASS web user invitation, explicit app access and ordinary user isolation",
   );
@@ -724,6 +734,49 @@ try {
         .first()
     ).n,
     0,
+  );
+  const devices = [(await open()).page, (await open()).page];
+  for (const device of devices) {
+    await login(device, firstPassword, true, "新账号");
+    assert.equal(await api(device), 200);
+  }
+  const grants = async () =>
+    (
+      await l.db
+        .prepare("SELECT * FROM grants WHERE uid=? ORDER BY app")
+        .bind(memberUid)
+        .all()
+    ).results;
+  const before = await grants();
+  assert.ok(before.length);
+  await submit("禁用用户");
+  await panel.getByText("已禁用", { exact: true }).waitFor();
+  assert.deepEqual(await grants(), before);
+  assert.equal(
+    (
+      await l.db
+        .prepare("SELECT count(*) n FROM masters WHERE uid=?")
+        .bind(memberUid)
+        .first()
+    ).n,
+    0,
+  );
+  for (const device of devices) assert.equal(await api(device), 401);
+  await login((await open()).page, firstPassword, false, "新账号");
+  const suggestions = () =>
+    other.evaluate(async () =>
+      (await fetch("/account/admin/usernames?q=新账号")).json(),
+    );
+  assert.deepEqual(await suggestions(), []);
+  await submit("启用用户");
+  await panel.getByText("已启用", { exact: true }).waitFor();
+  assert.deepEqual(await suggestions(), ["新账号"]);
+  assert.deepEqual(await grants(), before);
+  for (const device of devices) assert.equal(await api(device), 401);
+  await login(devices[0], firstPassword, true, "新账号");
+  assert.equal(await api(devices[0]), 200);
+  console.log(
+    "PASS grant lookup, multi-device disable, preserved grants and fresh login after re-enable",
   );
   await panel.getByText("重置恢复密钥", { exact: true }).click();
   await panel.getByText("生成新恢复密钥").click();

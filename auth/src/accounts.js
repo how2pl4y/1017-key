@@ -1,3 +1,4 @@
+import { setUserEnabled } from "../admin.js";
 import { hash, need, now, sql, valid } from "./common.js";
 import { createPassword, validPassword, validUsername } from "./password.js";
 import { generateRecoveryKey } from "./recovery.js";
@@ -22,7 +23,9 @@ export async function changeAccount(env, me, body, audit) {
   const user = await otherAccount(db, me, uid);
   const log = audit(me.uid, action + ":" + uid);
   const clearInvite = q("DELETE FROM invites WHERE uid=?", uid);
-  if (action === "user.rename") {
+  if (action === "user.disable" || action === "user.enable") {
+    await setUserEnabled(db, uid, action === "user.enable", log);
+  } else if (action === "user.rename") {
     need(validUsername(body.name));
     try {
       await db.batch([
@@ -78,7 +81,11 @@ export async function changeAccount(env, me, body, audit) {
           body.confirm,
         ),
       ),
-      q("DELETE FROM users WHERE id=? AND username=? RETURNING id", uid, body.confirm),
+      q(
+        "DELETE FROM users WHERE id=? AND username=? RETURNING id",
+        uid,
+        body.confirm,
+      ),
       log,
     ]);
     need(result.at(-2).results[0]?.id === uid, "conflict");
@@ -128,7 +135,7 @@ export async function accountsPanel(env, me, params, form, field, hidden) {
         '#accounts"><b>@' +
         esc(row.username) +
         "</b><span>" +
-        (row.enabled ? "" : "已停用 · ") +
+        (row.enabled ? "" : "已禁用 · ") +
         "管理 ›</span></a>";
     }
     if (offset)
@@ -155,10 +162,23 @@ export async function accountsPanel(env, me, params, form, field, hidden) {
     portrait(user.username, avatar, imagePath) +
     "<b>@" +
     name +
-    "</b></div>";
+    '</b><span class="service-status' +
+    (user.enabled ? ' enabled">已启用' : '">已禁用') +
+    "</span></div>";
+  html += user.enabled
+    ? edit(
+        "disable",
+        "<div><b>账号状态</b><small>禁用后立即注销所有设备，保留原有应用授权。</small></div>",
+        "禁用用户",
+      )
+    : edit(
+        "enable",
+        "<div><b>账号状态</b><small>启用后可重新登录，继续使用原有应用授权。</small></div>",
+        "启用用户",
+      );
   if (me.recent <= now() - 300)
     html +=
-      '<p>重置密码、恢复密钥或删除用户前，请先<a href="/login?next=admin&amp;uid=' +
+      '<p>变更账号状态、重置密码、恢复密钥或删除用户前，请先<a href="/login?next=admin&amp;uid=' +
       uid +
       '">重新验证身份</a>。</p>';
   html += edit(

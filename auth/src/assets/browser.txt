@@ -765,6 +765,86 @@ if (serviceList) {
   });
 }
 
+for (const search of document.querySelectorAll(".grant-search")) {
+  const input = search.querySelector("input");
+  const list = search.querySelector("[role=listbox]");
+  const status = search.querySelector("[role=status]");
+  let timer, request, activeIndex = -1;
+  function closeList() {
+    clearTimeout(timer);
+    request?.abort();
+    activeIndex = -1;
+    input.removeAttribute("aria-activedescendant");
+    input.setAttribute("aria-expanded", "false");
+    list.hidden = true;
+    list.replaceChildren();
+    status.textContent = "";
+  }
+  function choose(option) {
+    input.value = option.textContent;
+    closeList();
+  }
+  function lookup(event) {
+    closeList();
+    const term = input.value.trim();
+    if (!term || event.isComposing) return;
+    timer = setTimeout(async () => {
+      const controller = new AbortController();
+      request = controller;
+      try {
+        const response = await fetch("/account/admin/usernames?q=" + encodeURIComponent(term), {
+          cache: "no-store", redirect: "error", signal: controller.signal,
+        });
+        if (!response.ok) throw new Error();
+        const names = await response.json();
+        if (controller.signal.aborted) return;
+        if (!names.length) {
+          status.textContent = "没有匹配的已启用用户";
+          return;
+        }
+        names.forEach((name, index) => {
+          const option = document.createElement("div");
+          option.id = list.id + "-" + index;
+          option.setAttribute("role", "option");
+          option.setAttribute("aria-selected", "false");
+          option.textContent = name;
+          option.onmousedown = (e) => e.preventDefault();
+          option.onclick = () => choose(option);
+          list.append(option);
+        });
+        list.hidden = false;
+        input.setAttribute("aria-expanded", "true");
+      } catch {
+        if (!controller.signal.aborted) status.textContent = "搜索失败，可直接输入完整用户名。";
+      }
+    }, 180);
+  }
+  input.addEventListener("input", lookup);
+  input.addEventListener("focus", lookup);
+  input.addEventListener("compositionend", lookup);
+  input.addEventListener("blur", closeList);
+  input.addEventListener("keydown", (event) => {
+    if (event.isComposing) return;
+    if (event.key === "Escape") return closeList();
+    const options = list.children;
+    if (!options.length) return;
+    if (event.key === "Enter" && activeIndex >= 0) {
+      event.preventDefault();
+      return choose(options[activeIndex]);
+    }
+    if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    options[activeIndex]?.setAttribute("aria-selected", "false");
+    activeIndex = event.key === "ArrowDown"
+      ? (activeIndex + 1) % options.length
+      : (activeIndex <= 0 ? options.length : activeIndex) - 1;
+    const current = options[activeIndex];
+    current.setAttribute("aria-selected", "true");
+    input.setAttribute("aria-activedescendant", current.id);
+    current.scrollIntoView({ block: "nearest" });
+  });
+}
+
 for (const form of document.querySelectorAll(
   "form:not([data-account-search]):not([data-password-login]):not([data-password-enroll])",
 ))

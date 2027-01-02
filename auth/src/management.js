@@ -230,7 +230,7 @@ export async function adminPage(env, hidden, me, params) {
       form(
         "grant",
         id +
-          '<label>已有用户名<input name="username" required maxlength="128"></label>' +
+          `<div class="grant-search"><label>已有用户名<input name="username" required maxlength="128" autocomplete="off" spellcheck="false" placeholder="输入用户名搜索" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="names-${esc(app.id)}"></label><div id="names-${esc(app.id)}" role="listbox" aria-label="匹配的用户名" hidden></div><small role="status"></small></div>` +
           '<label>应用角色<input name="role" required maxlength="64" value="user"></label>' +
           '<label>应用权限（逗号分隔）<input name="permissions" placeholder="user"></label>',
         "授予或更新权限",
