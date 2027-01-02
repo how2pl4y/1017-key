@@ -1,3 +1,4 @@
+import { accountsPanel } from "./accounts.js";
 import { rand, hash, need, valid, sql } from "./common.js";
 import {
   registerApp,
@@ -110,7 +111,8 @@ export async function adminMutation(db, body, center, audit) {
   await db.batch([...statements, audit("app." + action + ":" + id)]);
 }
 
-export async function adminPage(db, hidden) {
+export async function adminPage(env, hidden, me, params) {
+  const db = env.DB;
   const q = sql(db);
   const apps = (
     await q(
@@ -139,7 +141,9 @@ export async function adminPage(db, hidden) {
       '<label>用户名<input name="username" required maxlength="128" autocomplete="off"></label>',
       "创建邀请码",
     ) +
-    '</details><details class="settings-group admin-register"><summary>登记新服务</summary><p>登记 HTTPS 服务。配置业务端密钥和授权后即可启用。密钥留空时自动生成，仅显示一次。</p>' +
+    "</details>" +
+    (await accountsPanel(env, me, params, form, field, hidden)) +
+    '<details class="settings-group admin-register"><summary>登记新服务</summary><p>登记 HTTPS 服务。配置业务端密钥和授权后即可启用。密钥留空时自动生成，仅显示一次。</p>' +
     form(
       "register",
       '<label>应用标识 APP_ID<input name="id" required maxlength="32" pattern="[a-z][a-z0-9\\-]{0,31}"></label>' +
@@ -227,8 +231,8 @@ export async function adminPage(db, hidden) {
         "grant",
         id +
           '<label>已有用户名<input name="username" required maxlength="128"></label>' +
-          '<label>应用角色<input name="role" required maxlength="64" value="member"></label>' +
-          '<label>应用权限（逗号分隔）<input name="permissions" placeholder="read,write"></label>',
+          '<label>应用角色<input name="role" required maxlength="64" value="user"></label>' +
+          '<label>应用权限（逗号分隔）<input name="permissions" placeholder="user"></label>',
         "授予或更新权限",
       ) +
       "</details></article>";

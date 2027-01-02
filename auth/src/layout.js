@@ -134,12 +134,12 @@ export function recoveryPanel(href) {
 </div>
 <a class="continue" hidden id="continue" href="${href}">已保存，继续</a>`;
 }
-export function portrait(name, hasAvatar) {
+export function portrait(name, hasAvatar, src = "/account/avatar") {
   return (
     '<span class="avatar"><span>' +
     escapeHtml(Array.from(name)[0]) +
     "</span>" +
-    (hasAvatar ? '<img src="/account/avatar" alt="" hidden>' : "") +
+    (hasAvatar ? '<img src="' + escapeHtml(src) + '" alt="" hidden>' : "") +
     "</span>"
   );
 }
@@ -155,7 +155,7 @@ export function accountHead(p, name, administrator = false, hasAvatar = false) {
     profile: "管理你的账号信息和头像。",
     security: "管理登录方式、恢复密钥以及已登录的设备。",
     apps: "查看你的应用访问权限。",
-    admin: "管理接入服务、用户邀请和应用权限。",
+    admin: "邀请和管理用户，配置接入服务和应用权限。",
   };
   const current = p.split("/").pop();
   const active = Object.hasOwn(sections, current) ? current : "profile";

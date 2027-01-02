@@ -140,7 +140,7 @@ export async function admin(
   op,
   name,
   id,
-  role = "member",
+  role = "user",
   permissions = "",
   domain = "sso.test:8443",
 ) {

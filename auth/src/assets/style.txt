@@ -749,3 +749,12 @@ dd { margin: 3px 0 16px; font-weight: 600; }
 @media (forced-colors: active) {
   button, input, select, textarea, [aria-current] { border: 1px solid ButtonText; }
 }
+.accounts { scroll-margin-top: 16px; }
+.accounts .account-row { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); }
+.accounts .account-row b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.accounts .account-row > span:last-child { color: var(--hot); font-size: 14px; }
+.accounts details { padding: 14px 0; border-top: 1px solid var(--line); }
+.accounts details:last-child { padding-bottom: 0; }
+.accounts .account-delete summary, .accounts .account-delete button { color: var(--danger); }
+.accounts form[data-account-search] { align-items: end; }
+.accounts form[data-account-search] label { flex: 1 1 180px; }

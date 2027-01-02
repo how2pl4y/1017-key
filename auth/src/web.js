@@ -1,3 +1,4 @@
+import { otherAccount, changeAccount } from "./accounts.js";
 import styles from "./assets/style.txt";
 import {
   layout,
@@ -179,16 +180,31 @@ export default {
           "</button></form>",
         button = (action, label) =>
           '<button data-action="' + action + '">' + label + "</button>";
-      if (p === "/account/avatar") {
+      const audit = (uid, event) =>
+        q(
+          "INSERT INTO audit(uid,event,exp) VALUES(?,?,?)",
+          uid,
+          event,
+          t + 86400 * Number(env.AUDIT_DAYS),
+        );
+      if (p === "/account/avatar" || p === "/account/admin/avatar") {
         need(me, "forbidden");
-        need(Q.size === 0);
+        const managed = p === "/account/admin/avatar";
+        need(Q.size === (managed ? 1 : 0));
+        const uid = managed
+          ? (await otherAccount(db, me, Q.get("uid"))).id
+          : me.uid;
         if (post) {
           need(r.headers.get("origin") === origin, "forbidden");
           need(r.headers.get("x-csrf-token") === csrf, "csrf_expired");
-          await writeAvatar(env.AVATARS, me.uid, r);
+          await writeAvatar(env.AVATARS, uid, r);
+          if (managed) {
+            await audit(me.uid, "user.avatar:" + uid).run();
+            return go("/account/admin?uid=" + uid + "#accounts");
+          }
           return go("/account/profile");
         }
-        const image = await readAvatar(env.AVATARS, me.uid);
+        const image = await readAvatar(env.AVATARS, uid);
         if (!image) return new Response(null, { headers, status: 404 });
         headers.set("Content-Type", image.type);
         return new Response(image.bytes, { headers });
@@ -203,13 +219,6 @@ export default {
             : Object.fromEntries(await r.formData());
         need(body?.csrf === csrf, "csrf_expired");
       }
-      const audit = (uid, event) =>
-        q(
-          "INSERT INTO audit(uid,event,exp) VALUES(?,?,?)",
-          uid,
-          event,
-          t + 86400 * Number(env.AUDIT_DAYS),
-        );
       if (p === "/account/avatar/remove") {
         need(post, "method");
         need(me, "forbidden");
@@ -414,7 +423,7 @@ export default {
             href: esc(next),
             appName,
             username: me?.username || "",
-            reverify: next === "/account/security" && !!me,
+            reverify: !!me && (next === "/account/security" || next.startsWith("/account/admin?")),
           }),
           200,
           "login",
@@ -831,12 +840,28 @@ export default {
       }
       if (p === "/login")
         return login(
-          Q.get("next") === "security" ? "/account/security" : "/account",
+          me?.administrator && Q.get("next") === "admin" && valid(Q.get("uid"))
+            ? "/account/admin?uid=" + Q.get("uid") + "#accounts"
+            : Q.get("next") === "security" ? "/account/security" : "/account",
         );
       if (p === "/account/admin") {
         if (!me && !post) return login(p);
         need(me?.administrator, "forbidden");
         if (post) {
+          if (
+            typeof body.action === "string" &&
+            body.action.startsWith("user.")
+          ) {
+            if (
+              ["user.password", "user.recovery", "user.delete"].includes(
+                body.action,
+              )
+            )
+              requireRecent();
+            if (body.action === "user.password")
+              await limit(db, "password:write:" + ip, 12, 60);
+            return json(await changeAccount(env, me, body, audit));
+          }
           const result = await adminMutation(db, body, origin, (event) =>
             audit(me.uid, event),
           );
@@ -851,7 +876,7 @@ export default {
             true,
             !!(await avatarVersion(env.AVATARS, me.uid)),
           ) +
-            (await adminPage(db, hidden)) +
+            (await adminPage(env, hidden, me, Q)) +
             "</section>",
           200,
           "account",

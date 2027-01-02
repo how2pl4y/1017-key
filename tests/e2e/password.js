@@ -229,6 +229,11 @@ try {
   await service
     .locator("input[name=username]:not([type=hidden])")
     .fill("普通用户");
+  assert.equal(await service.locator("[name=role]").inputValue(), "user");
+  assert.equal(
+    await service.locator("[name=permissions]").getAttribute("placeholder"),
+    "user",
+  );
   await service.locator("[name=role]").fill("reader");
   await service.getByRole("button", { name: "授予或更新权限" }).click();
   await service.getByText("@普通用户", { exact: true }).waitFor();
@@ -655,6 +660,107 @@ try {
     assert.equal(status, attempt < 12 ? 403 : 429);
   }
   console.log("PASS password rate limit");
+  await l.db.prepare("DELETE FROM limits").run();
+  await other.goto(key + "/account/admin");
+  const panel = other.locator("#accounts");
+  await panel.locator("> summary").click();
+  await panel.locator("[name=q]").fill("普通");
+  await panel.getByText("搜索", { exact: true }).click();
+  await other.waitForURL(/q=.+#accounts/);
+  await panel.locator("a.account-row").click();
+  const submit = async (label) => {
+    await Promise.all([
+      other.waitForEvent("load"),
+      panel.getByRole("button", { name: label, exact: true }).click(),
+    ]);
+  };
+  const owner = (await l.db.prepare("SELECT uid FROM administrators").first())
+    .uid;
+  const mutate = (uid, confirm) =>
+    other.evaluate(
+      async (data) =>
+        (
+          await fetch("/account/admin", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...data,
+              action: "user.delete",
+              csrf: document.querySelector("[name=csrf]").value,
+            }),
+          })
+        ).status,
+      { uid, confirm },
+    );
+  await panel.locator("[name=name]").fill("新账号");
+  assert.equal(await mutate(owner, username), 403);
+  assert.equal(await mutate(memberUid, "错误名称"), 409);
+  await submit("保存账号名");
+  assert.equal(await panel.locator("[name=name]").inputValue(), "新账号");
+  await panel.locator("[name=avatar]").setInputFiles({
+    name: "test.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      await other.evaluate(
+        () => document.createElement("canvas").toDataURL().split(",")[1],
+      ),
+      "base64",
+    ),
+  });
+  await submit("上传头像");
+  await panel.locator(".avatar img").waitFor();
+  await submit("移除头像");
+  assert.equal(await panel.locator(".avatar img").count(), 0);
+  await panel.getByText("重置密码", { exact: true }).click();
+  await panel.locator("[name=password]").fill(firstPassword);
+  await panel.locator("[name=confirm]:visible").fill(firstPassword);
+  await panel.getByText("确认重置密码").click();
+  await other.locator("output").filter({ hasText: "密码已重置" }).waitFor();
+  assert.equal(
+    (
+      await l.db
+        .prepare("SELECT count(*) n FROM masters WHERE uid=?")
+        .bind(memberUid)
+        .first()
+    ).n,
+    0,
+  );
+  await panel.getByText("重置恢复密钥", { exact: true }).click();
+  await panel.getByText("生成新恢复密钥").click();
+  const reset = await other.locator("input[readonly]").inputValue();
+  assert.match(reset, recoveryPattern);
+  assert.equal(
+    (
+      await l.db
+        .prepare("SELECT hash FROM recovery WHERE uid=?")
+        .bind(memberUid)
+        .first()
+    ).hash,
+    await hash(reset),
+  );
+  await other.getByText("已保存，返回服务管理").click();
+  await panel.getByText("删除用户", { exact: true }).click();
+  await panel.locator(".account-delete input[name=confirm]").fill("新账号");
+  other.once("dialog", (dialog) => dialog.dismiss());
+  await panel.getByText("永久删除用户").click();
+  assert.ok(
+    await l.db
+      .prepare("SELECT id FROM users WHERE id=?")
+      .bind(memberUid)
+      .first(),
+  );
+  other.once("dialog", (dialog) => dialog.accept());
+  await submit("永久删除用户");
+  assert.equal(
+    await l.db
+      .prepare("SELECT id FROM users WHERE id=?")
+      .bind(memberUid)
+      .first(),
+    null,
+  );
+  console.log(
+    "PASS admin search, self protection, rename, avatar, credentials and confirmed deletion",
+  );
 } finally {
   await l.close();
 }

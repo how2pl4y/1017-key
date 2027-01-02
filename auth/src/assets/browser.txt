@@ -766,12 +766,13 @@ if (serviceList) {
 }
 
 for (const form of document.querySelectorAll(
-  "form:not([data-password-login]):not([data-password-enroll])",
+  "form:not([data-account-search]):not([data-password-login]):not([data-password-enroll])",
 ))
   form.onsubmit = async (e) => {
     e.preventDefault();
     const button = form.querySelector("button");
     if (button.disabled) return;
+    if (form.closest(".account-delete") && !window.confirm("确定永久删除此账号及全部应用授权？此操作无法撤销。")) return;
     const focused = document.activeElement === button;
     button.disabled = true;
     showToast("正在处理…", "progress");
@@ -824,25 +825,29 @@ for (const form of document.querySelectorAll(
         showToast("服务信息已保存。", "success");
         return;
       }
-      if (form.hasAttribute("data-admin") && (result.secret || result.invite)) {
+      if (form.hasAttribute("data-admin") && (result.secret || result.invite || result.recovery)) {
         const section = form.closest("section");
         const heading = document.createElement("h1");
-        heading.textContent = result.invite ? "用户邀请已创建" : "服务已登记";
+        heading.textContent = result.recovery ? "@" + result.username + " 的恢复密钥已重置" : result.invite ? "用户邀请已创建" : "服务已登记";
         const note = document.createElement("p");
-        note.textContent = result.invite
+        note.textContent = result.recovery ? "请立即安全交付给该用户。旧密钥已失效，离开页面后无法再次查看。" : result.invite
           ? "请将用户名及邀请码安全交付给用户。邀请码有效期 24 小时，离开页面后无法再次查看。"
           : "服务当前为停用。请立即将 APP_SECRET 安全交付给业务运行时配置操作者，离开页面后无法再次查看。";
         const label = document.createElement("label");
-        label.textContent = result.invite ? "一次性邀请码" : "APP_SECRET";
+        label.textContent = result.recovery ? "新恢复密钥" : result.invite ? "一次性邀请码" : "APP_SECRET";
         const input = document.createElement("input");
         input.readOnly = true;
         input.autocomplete = "off";
         input.spellcheck = false;
-        input.value = result.invite || result.secret;
+        input.value = result.recovery || result.invite || result.secret;
         label.append(input);
         const link = document.createElement("a");
-        link.href = "/account/admin";
+        link.href = result.recovery ? "/account/admin?uid=" + encodeURIComponent(data.get("uid")) + "#accounts" : "/account/admin";
         link.textContent = "已保存，返回服务管理";
+        if (result.recovery) link.onclick = (event) => {
+          event.preventDefault();
+          location.reload();
+        };
         dismissToast();
         section.replaceChildren(heading, note, label, link);
         input.focus();
@@ -856,6 +861,18 @@ for (const form of document.querySelectorAll(
         return;
       }
       const next = new URL(result.next, location.href);
+      if (form.closest("#accounts")) {
+        const current = new URLSearchParams(location.search);
+        next.searchParams.set("q", current.get("q") || "");
+        next.searchParams.set("offset", current.get("offset") || "0");
+        if (data.get("action") === "user.password") {
+          form.reset();
+          form.closest("details").open = false;
+          button.disabled = false;
+          showToast("密码已重置，该用户的所有设备已退出登录。", "success");
+          return;
+        }
+      }
       if (
         next.origin === location.origin &&
         next.pathname === location.pathname &&
@@ -867,8 +884,18 @@ for (const form of document.querySelectorAll(
         }, true);
       } else replacePage(next.href);
     } catch (error) {
+      if (form.closest("#accounts") && error.status === 403) {
+        toastReverify.href = "/login?next=admin&uid=" + encodeURIComponent(new URLSearchParams(location.search).get("uid"));
+        showToast("请重新验证管理员身份，并在 5 分钟内完成操作。", "error", true);
+        button.disabled = false;
+        return;
+      }
       showToast(
-        avatar && error.code === "avatar_source_size"
+        form.closest("#accounts") && error.status === 409
+          ? "账号名已占用、确认名称不匹配或账号已变更，请核对后重试。"
+          : form.closest("#accounts") && error.status === 400
+          ? "请检查账号名，或确认两次密码输入一致且为 6–18 个字符。"
+          : avatar && error.code === "avatar_source_size"
           ? "头像原图不能超过 20 MB。"
           : avatar && error.code === "avatar_compress"
             ? "头像压缩失败，请选择其他图片后重试。"
